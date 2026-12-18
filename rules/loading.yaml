@@ -1,0 +1,43 @@
+# 적재 규칙 설정 (P0 플래너) — 값은 시뮬레이션으로 조정한다.
+# 규칙 설명: docs/architecture.md 2-3, 2-10, 3장
+
+# ── 순서 규칙 ──
+window_size: 5              # 허용 창: 지금 순번 그룹부터 N개 그룹까지는 순서를 바꿔 적재 가능 (권역은 넘지 않음)
+max_blocking: 2             # 기사가 택배 1개를 꺼낼 때 치워야 하는 다른 택배 최대 수 (같은 권역 안)
+group_same_building: true   # 연속된 같은 건물 정류지는 한 그룹 (그룹 안 순서 자유)
+
+# ── 쌓기 안정성 ──
+min_support_ratio: 0.7      # 상자: 바닥 면적 중 받쳐지는 비율
+min_support_ratio_poly: 0.5 # 비닐
+heavy_on_light_factor: 3.0  # 위 택배 무게 ≤ 받치는 택배 무게 × 계수 + 여유 (눌림 방지)
+heavy_on_light_margin_kg: 5.0
+poly_support_max_kg: 3.0    # 비닐 위에는 이 무게 이하 상자만
+poly_prefer_top: true       # 비닐은 위층·틈새 우선 (바닥은 상자에 양보)
+fragile_no_load: true       # 파손주의 위에는 아무것도 올리지 않음
+allow_rotation: true        # 바닥에서 90도 회전 허용 (위아래는 뒤집지 않음)
+
+# ── 배치 ──
+grid_mm: 10                 # 높이 지도 해상도
+seed_step_mm: 100           # 벽을 따라 넣는 초기 후보 간격
+search_step_mm: 50          # 놓을 자리 후보를 찾는 격자 간격
+
+# ── 옆문 구역 (소형 물량 전용) ──
+side_zone:
+  enabled: true
+  small_max_dim_mm: 300     # 가장 긴 변이 이 이하이고
+  small_max_volume_l: 10    # 부피가 이 이하(리터)이면 소형
+  fill_factor: 0.6          # 옆문 구역 부피 중 실제로 채울 수 있다고 보는 비율
+
+# ── 다음 박스 고르기 점수 가중치 ──
+score:
+  group_lag: 1.0            # 창 안에서 순번이 뒤쪽일수록 감점 ("1번을 먼저 쌓는 게 좋긴 하다")
+  distance: 0.5             # 로봇에서 먼 만큼 감점 (m 당)
+  from_buffer: 0.3          # 옆에 빼 둔 택배는 이미 꺼내기 쉬움 → 가점
+  size: 0.02                # 큰 택배(부피 L 당) 먼저 → 아래층에 깔리게 ("큰·무거운 것 아래")
+
+# ── 시간 추정 (로봇 동작 1회 평균, 초) ──
+timing_s:
+  pick_place: 14            # 집어서 짐칸에 놓기
+  relocate: 9               # 더미에서 옆 바닥으로 빼 두기
+  read_label: 5             # 송장이 안 보여 들어서 읽기
+  side_reposition: 40       # 옆문 앞으로 자리 옮겨 다시 고정

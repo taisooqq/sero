@@ -4,7 +4,7 @@
 Vision AI + VLM + LLM + 최적화 솔버 + ROS 2 + 시뮬레이션.
 
 ## 현재 단계 (2026-12-18)
-- **구상·틀 잡기 단계.** 코드·환경 설치는 사용자가 요청할 때만 진행한다.
+- **P0 플래너 첫 동작 버전 완료** ([docs/p0-planner.md](docs/p0-planner.md)). 실행: `uv sync` → `uv run sero-p0`, 테스트: `uv run pytest`. 그 밖의 코드·환경 설치는 사용자가 요청할 때만 진행한다.
 - 설계 문서: [docs/architecture.md](docs/architecture.md)
 - 필요한 스킬·MCP와 장비별 세팅: [docs/tooling.md](docs/tooling.md)
 

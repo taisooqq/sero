@@ -1,0 +1,272 @@
+"""적재 세션: 더미에서 "다음에 무엇을 집을까"를 정하고, 집어 든 순간 "어디에 놓을까"를 정한다.
+
+흐름 (docs/architecture.md 2-10)
+  1) 옆문 단계: 소형 물량(송장 크기 등급 기준)을 옆문 구역에 먼저 싣는다. (실제 크기가 안 맞으면 뒷문 단계로)
+  2) 뒷문 단계: 나중 배송 그룹부터(맨 안쪽부터). 허용 창 안의 그룹이면 순서 자유, 창은 권역을 넘지 않는다.
+  다음 박스 고르기: 가린 것 없음 + 송장 읽힘인 후보 중 점수 최고. 없으면 가려진 송장 읽기 → 헤집기(옆 바닥에 빼 두기).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from sero.core.models import ExceptionEvent, Parcel, Placement, Route, TruckSpec
+from sero.core.rules import LoadingRules
+from sero.data.generator import PileItem
+from sero.planner.blocking import BlockingTracker
+from sero.planner.placer import Placer
+
+ROBOT_XY = (1.5, -0.4)  # 더미 기준 로봇 위치 (m) — 더미와 트럭 뒷문 사이
+
+
+@dataclass
+class Group:
+    rank: int            # 배송 순번 (1 = 첫 배송)
+    zone: str
+    stop_codes: tuple[str, ...]
+    building: str
+
+
+@dataclass
+class Action:
+    kind: str            # place / relocate / read_label / reject / reposition
+    parcel_id: str | None
+    note: str = ""
+
+
+@dataclass
+class PlanResult:
+    placements: list[Placement]
+    actions: list[Action]
+    exceptions: list[ExceptionEvent]
+    groups: list[Group]
+    unplaced: list[str]
+    est_time_s: float
+    counts: dict[str, int] = field(default_factory=dict)
+
+
+def build_groups(route: Route, same_building: bool) -> list[Group]:
+    groups: list[Group] = []
+    for s in sorted(route.stops, key=lambda s: s.seq):
+        g = groups[-1] if groups else None
+        if same_building and g and g.building == s.building and g.zone == s.zone:
+            g.stop_codes = g.stop_codes + (s.code,)
+        else:
+            groups.append(Group(len(groups) + 1, s.zone, (s.code,), s.building))
+    return groups
+
+
+def is_small(p: Parcel, rules: LoadingRules) -> bool:
+    sz = rules.side_zone
+    return max(p.dims.l, p.dims.w, p.dims.h) <= sz.small_max_dim_mm and p.dims.volume_l <= sz.small_max_volume_l
+
+
+class LoadingSession:
+    def __init__(self, truck: TruckSpec, rules: LoadingRules, route: Route, manifest: list[Parcel],
+                 pile: dict[str, PileItem]):
+        self.t, self.r, self.route = truck, rules, route
+        self.manifest = {p.id: p for p in manifest if p.stop_code}
+        self.pile = pile
+        self.groups = build_groups(route, rules.group_same_building)
+        self.group_of_stop = {c: g for g in self.groups for c in g.stop_codes}
+        self.tracker = BlockingTracker(rules.max_blocking)
+        self.rear = Placer(truck, rules, "rear", self.tracker)
+        self.side = Placer(truck, rules, "side", self.tracker) if rules.side_zone.enabled else None
+        self.in_pile = set(pile)              # 아직 더미에 있는 택배
+        self.buffer: set[str] = set()         # 옆 바닥에 빼 둔 택배
+        self.known = {i for i, it in pile.items() if it.label_up}
+        self.rejected: set[str] = set()
+        self.placed: dict[str, Placement] = {}
+        self.failed: set[str] = set()         # 놓을 자리를 못 찾은 택배 (창이 움직이면 재시도)
+        self.actions: list[Action] = []
+        self.exceptions: list[ExceptionEvent] = []
+        self.load_index = 0
+
+    # ── 상태 ─────────────────────────────────────────────
+    def available(self, pid: str) -> bool:
+        """지금 바로 집을 수 있나 (위에 덮은 것이 없음)."""
+        if pid in self.buffer:
+            return True
+        return pid in self.in_pile and not (self.pile[pid].covered_by & self.in_pile)
+
+    def _take(self, pid: str) -> None:
+        self.in_pile.discard(pid)
+        self.buffer.discard(pid)
+
+    def _dist(self, pid: str) -> float:
+        it = self.pile[pid]
+        return math.hypot(it.x - ROBOT_XY[0], it.y - ROBOT_XY[1])
+
+    # ── 기본 동작 ─────────────────────────────────────────
+    def _read_label(self, pid: str) -> None:
+        self.known.add(pid)
+        self.actions.append(Action("read_label", pid))
+        self._check_foreign(pid)
+
+    def _check_foreign(self, pid: str) -> None:
+        if pid not in self.manifest and pid not in self.rejected:
+            self.rejected.add(pid)
+            self.exceptions.append(ExceptionEvent(
+                "request", "foreign_parcel", "목록에 없는 택배", f"택배 더미 ({pid})",
+                "다른 루트 택배인지 확인 후 가져가 주세요 (로봇이 옆 바닥에 따로 둠)", [pid]))
+            if pid in self.in_pile and self.available(pid):
+                self._take(pid)
+                self.actions.append(Action("reject", pid, "목록 외 택배 분리"))
+
+    def _relocate(self, pid: str) -> None:
+        """더미 위 택배를 옆 바닥(임시 자리)으로 빼 둔다. 드는 김에 송장도 읽는다."""
+        self.in_pile.discard(pid)
+        self.known.add(pid)
+        if pid in self.manifest:
+            self.buffer.add(pid)
+            self.actions.append(Action("relocate", pid))
+        else:
+            self._check_foreign(pid)
+            self.actions.append(Action("reject", pid, "목록 외 택배 분리"))
+
+    def _dig_for(self, pid: str) -> None:
+        """pid를 덮은 택배들을 위에서부터 치운다."""
+        while True:
+            covers = sorted(c for c in self.pile[pid].covered_by if c in self.in_pile)
+            if not covers:
+                return
+            top = next(c for c in covers if not (self.pile[c].covered_by & self.in_pile)) \
+                if any(not (self.pile[c].covered_by & self.in_pile) for c in covers) else None
+            if top is None:  # 덮은 택배도 또 덮여 있음 → 그 위부터
+                pid = covers[0]
+                continue
+            self._relocate(top)
+
+    def _place(self, pid: str, region: str) -> Placement | None:
+        p = self.manifest[pid]
+        g = self.group_of_stop[p.stop_code]
+        placer = self.side if region == "side" else self.rear
+        c = placer.find(p, g.rank, g.zone, p.stop_code, self.load_index + 1)
+        if c is None:
+            return None
+        self.load_index += 1
+        self._take(pid)
+        self.placed[pid] = c
+        self.actions.append(Action("place", pid, f"{region} {g.zone} {p.stop_code}"))
+        return c
+
+    # ── 다음 박스 고르기 ──────────────────────────────────
+    def _choose(self, cands: set[str], lag: dict[str, int]) -> str | None:
+        """후보 중 하나를 '집을 수 있는 상태'로 만든 뒤 고른다. 없으면 None."""
+        w = self.r.score
+        while True:
+            ready = sorted(c for c in cands if c in self.known and self.available(c))
+            if ready:
+                def score(c: str) -> float:
+                    s = -w.group_lag * lag[c]
+                    s += w.size * self.manifest[c].dims.volume_l if c in self.manifest else 0.0
+                    if c in self.buffer:
+                        s += w.from_buffer
+                    else:
+                        s -= w.distance * self._dist(c)
+                    return s
+                return max(ready, key=score)
+            # 위가 비었지만 송장이 안 보이는 택배 → 들어서 읽어 본다
+            unread = sorted(i for i in self.in_pile if i not in self.known and self.available(i))
+            if unread:
+                self._read_label(min(unread, key=self._dist))
+                continue
+            # 후보가 모두 덮여 있음 → 덮은 게 가장 적은 후보를 파낸다
+            buried = sorted(c for c in cands if c in self.in_pile)
+            if not buried:
+                return None
+            target = min(buried, key=lambda c: (len(self.pile[c].covered_by & self.in_pile), lag[c]))
+            self._dig_for(target)
+            self.known.add(target)
+
+    # ── 실행 ─────────────────────────────────────────────
+    def run(self) -> PlanResult:
+        side_ids = self._side_phase()
+        self._rear_phase()
+        return self._result(side_ids)
+
+    def _side_phase(self) -> set[str]:
+        if not self.side:
+            return set()
+        sz = self.r.side_zone
+        cap = (self.t.side_x1 - self.t.side_x0) * self.t.side_depth * self.t.max_stack_height / 1e6 * sz.fill_factor
+        # 송장 데이터의 크기 등급으로 후보 선정 (실제 크기는 집을 때 확인). 먼저 배송하는 것부터.
+        small = sorted((p for p in self.manifest.values() if p.size_class in ("극소", "소") and p.id in self.pile),
+                       key=lambda p: self.group_of_stop[p.stop_code].rank)
+        chosen, vol = set(), 0.0
+        for p in small:
+            est = p.dims.volume_l  # 데이터의 부피 등급 대신 근사 (P0)
+            if vol + est > cap:
+                break
+            chosen.add(p.id)
+            vol += est
+        if not chosen:
+            return set()
+        self.actions.append(Action("reposition", None, "옆문 앞으로 이동·고정"))
+        lag = {c: 0 for c in chosen}
+        todo = set(chosen)
+        while todo:
+            pid = self._choose(todo, lag)
+            if pid is None:
+                break
+            todo.discard(pid)
+            if not is_small(self.manifest[pid], self.r) or self._place(pid, "side") is None:
+                if pid in self.in_pile:      # 실제로는 소형이 아니거나 자리 없음 → 옆에 두고 뒷문 단계에서
+                    self._relocate(pid)
+        self.actions.append(Action("reposition", None, "뒷문 앞으로 이동·고정"))
+        return chosen
+
+    def _rear_phase(self) -> None:
+        load_order = sorted(self.groups, key=lambda g: -g.rank)  # 마지막 배송 그룹부터
+        pos = {g.rank: i for i, g in enumerate(load_order)}
+        remaining: dict[int, set[str]] = {g.rank: set() for g in self.groups}
+        for pid, p in self.manifest.items():
+            if pid in self.pile and pid not in self.placed:
+                remaining[self.group_of_stop[p.stop_code].rank].add(pid)
+        fails: dict[str, int] = {}
+        stuck: set[str] = set()      # 두 번 실패 → 이번 적재에서는 포기 (예외로 알림)
+        last_ptr = None
+        while True:
+            out = self.failed | stuck
+            open_groups = [g for g in load_order if remaining[g.rank] - out]
+            if not open_groups:
+                break
+            ptr = open_groups[0]
+            if last_ptr is not None and ptr is not last_ptr:
+                self.failed.clear()          # 창이 움직이면 실패 택배를 한 번 더 시도
+                out = stuck
+                open_groups = [g for g in load_order if remaining[g.rank] - out]
+                ptr = open_groups[0]
+            last_ptr = ptr
+            window = [g for g in open_groups
+                      if g.zone == ptr.zone and pos[g.rank] - pos[ptr.rank] < self.r.window_size]
+            lag = {c: pos[g.rank] - pos[ptr.rank] for g in window for c in remaining[g.rank] - out}
+            pid = self._choose(set(lag), lag)
+            if pid is None:
+                break
+            rank = self.group_of_stop[self.manifest[pid].stop_code].rank
+            if self._place(pid, "rear") is not None:
+                remaining[rank].discard(pid)
+                continue
+            fails[pid] = fails.get(pid, 0) + 1
+            (stuck if fails[pid] >= 2 else self.failed).add(pid)
+            if pid in self.in_pile:
+                self._relocate(pid)
+
+    def _result(self, side_ids: set[str]) -> PlanResult:
+        unplaced = sorted(set(self.manifest) - set(self.placed))
+        missing = [i for i in unplaced if i not in self.pile]
+        stuck = [i for i in unplaced if i in self.pile]
+        if missing:
+            self.exceptions.append(ExceptionEvent(
+                "request", "missing", f"택배 {len(missing)}개가 더미에 없음", "택배 더미",
+                "누락 택배를 찾아 더미에 놓아 주세요 (찾으면 이어서 적재)", missing))
+        if stuck:
+            self.exceptions.append(ExceptionEvent(
+                "request", "no_space", f"택배 {len(stuck)}개 놓을 자리 없음", "옆 바닥 임시 자리",
+                "기사님이 직접 실어 주세요 (규칙상 남은 자리가 없음)", stuck))
+        t = self.r.timing_s
+        counts = {k: sum(a.kind == k for a in self.actions) for k in ("place", "relocate", "read_label", "reject", "reposition")}
+        est = (counts["place"] * t.pick_place + (counts["relocate"] + counts["reject"]) * t.relocate
+               + counts["read_label"] * t.read_label + counts["reposition"] * t.side_reposition)
+        return PlanResult(list(self.placed.values()), self.actions, self.exceptions, self.groups, unplaced, est, counts)

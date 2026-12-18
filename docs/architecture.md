@@ -577,6 +577,8 @@ LLM + VLM         ~4GB  → 4B급 멀티모달 모델 하나로 겸용 (4bit)
 
 ## 8. 폴더 구조 (예정)
 
+> P0에서 실제로 만든 부분: `sero/core`, `sero/data`, `sero/planner`, `sero/viz`, `rules/` — [p0-planner.md](p0-planner.md) 참고. 아래는 전체 예정 구조.
+
 ```
 sero/
 ├─ core/          # 도메인 모델: Parcel, TruckSpec, LoadPlan

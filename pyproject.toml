@@ -1,0 +1,27 @@
+[project]
+name = "sero"
+version = "0.1.0"
+description = "물류센터 트럭 적재 로봇 — P0 적재 플래너"
+readme = "CLAUDE.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "pyyaml>=6.0",
+    "plotly>=5.20",
+]
+
+[project.scripts]
+sero-p0 = "sero.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["sero"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
