@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# 비밀값·로컬 설정
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# 모델·데이터·시뮬레이션 산출물 (용량 큼)
+models/
+*.gguf
+*.safetensors
+*.pt
+*.onnx
+data/raw/
+data/generated/
+outputs/
+runs/
+
+# ROS 2 빌드 산출물
+build/
+install/
+log/
+
+# OS·에디터
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

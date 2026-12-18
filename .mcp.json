@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "context7": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp/oauth"
+    },
+    "huggingface": {
+      "type": "http",
+      "url": "https://huggingface.co/mcp"
+    },
+    "sequential-thinking": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["mcp-sequential-thinking"]
+    },
+    "memory": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "mcp-memory-service", "memory", "server"]
+    }
+  }
+}
