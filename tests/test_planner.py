@@ -23,7 +23,12 @@ def run(seed=0, stops=40, foreign=0, missing=0, **rules):
 def test_plan_passes_independent_verifier(seed):
     res, rep, *_ = run(seed)
     assert rep.ok, rep.errors[:5]
-    # 품질 지표 (정확성 아님): P0 기준선 90% 이상. 개선 과제 — docs/p0-planner.md
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_planner_quality_baseline(seed):
+    """품질 지표 (정확성 아님): 로봇 팔 높이 한계를 빼고 본 플래너 자체 실력. P0 기준선 90% 이상."""
+    res, rep, *_ = run(seed, robot_reach={"enabled": False})
     assert rep.metrics["loaded"] >= 0.90 * rep.metrics["parcels_total"]
 
 
@@ -86,3 +91,12 @@ def test_deterministic():
     a, *_ = run(1, foreign=2, missing=1)
     b, *_ = run(1, foreign=2, missing=1)
     assert [(c.parcel_id, c.x, c.y, c.z) for c in a.placements] == [(c.parcel_id, c.x, c.y, c.z) for c in b.placements]
+
+
+def test_robot_reach_limit():
+    """로봇 팔이 닿는 높이(깊이별)를 넘겨 쌓지 않는다."""
+    res, rep, r, *_ = run(0)
+    assert rep.ok, rep.errors[:5]
+    for c in res.placements:
+        if c.door == "rear":
+            assert c.z1 <= r.robot_reach.limit(c.x) + 1

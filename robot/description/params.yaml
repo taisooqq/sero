@@ -1,0 +1,52 @@
+# sero 접이식 크레인형 적재 로봇 — 치수·관절 (단위 m, rad). 가정값, 설계하면서 바꾼다.
+# 이 파일 하나에서 URDF(sero_crane.urdf), 도달 높이 표(reach.yaml), 3D 확인 화면(viewer.html)을 만든다:
+#   uv run python robot/description/build.py
+name: sero_crane
+
+base:            # 이동부 (바퀴 4개)
+  length: 1.00
+  width: 0.65
+  height: 0.35
+  clearance: 0.08          # 바닥에서 몸체 아래까지
+  wheel_radius: 0.10
+
+outrigger:       # 고정용 다리 4개 (옆으로 펴짐)
+  extend_max: 0.35
+  pad: 0.18
+
+turret:          # 회전대 (몸체 앞쪽에 있음)
+  x: 0.20                  # 몸체 중심에서 앞으로
+  radius: 0.25
+  height: 0.20
+
+lift:            # 리프트 기둥
+  shoulder_height_min: 0.75   # 리프트를 다 내렸을 때 어깨 높이 (바닥 기준)
+  travel: 0.85
+
+arm:             # 다관절 접이식 팔
+  upper: 0.90              # 어깨 → 팔꿈치1
+  mid: 0.90                # 팔꿈치1 → 팔꿈치2
+  fore: 0.80               # 팔꿈치2 → 손목 (바깥 관)
+  telescope_max: 0.80      # 앞팔 안쪽 관이 더 나오는 길이
+  thickness: 0.10
+
+support_leg:     # 팔꿈치2 아래로 내리는 받침바퀴 (짐칸 바닥을 짚음)
+  length_max: 1.10
+  required_beyond: 1.20    # 짐칸 안으로 이만큼(m) 넘게 들어가면 받침바퀴가 바닥을 짚어야 함 (팔 처짐·무게)
+  wheel_radius: 0.06
+
+gripper:         # 흡착 배열 + 받침판
+  plate: [0.40, 0.30, 0.04]
+  cup_rows: 2
+  cup_cols: 3
+  cup_radius: 0.035
+  drop: 0.17               # 손목 관절 → 흡착면까지 (팔 아래로 내려오는 길이)
+  paddle_travel: 0.30
+
+payload_kg: 25
+
+# 트럭과의 위치 관계 (도달 높이 계산용)
+dock:
+  turret_to_door: 0.60     # 회전대 축 → 트럭 뒷문 면 (수평)
+  margin: 0.05             # 천장·벽과 띄울 여유
+  box_depth_for_reach: 0.30  # 도달 높이 표를 만들 때 가정하는 택배 깊이

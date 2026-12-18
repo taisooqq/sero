@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>sero 로봇 URDF 확인</title>
+<style>
+body{margin:0;font-family:system-ui,'Malgun Gothic',sans-serif;overflow:hidden}
+#ui{position:absolute;top:0;left:0;width:300px;height:100vh;overflow:auto;background:#fffffff0;border-right:1px solid #ddd;padding:12px 14px;box-sizing:border-box;font-size:12.5px;z-index:2}
+h1{font-size:16px;margin:0 0 6px} h2{font-size:13px;margin:14px 0 6px}
+p{color:#555;line-height:1.5;margin:4px 0}
+.row{display:grid;grid-template-columns:104px 1fr 46px;gap:6px;align-items:center;margin:3px 0}
+.row span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%}
+button{margin:2px 4px 2px 0;padding:4px 8px;border:1px solid #bbb;background:#fff;border-radius:4px;cursor:pointer}
+#info{background:#f5f5f5;border-radius:4px;padding:6px 8px;margin-top:6px;line-height:1.5}
+</style>
+<script type="importmap">/*IMPORTMAP*/</script></head>
+<body><div id="ui">
+<h1>sero 로봇 URDF 확인</h1>
+<p>params.yaml로 만든 <b>sero_crane.urdf</b>를 그대로 읽어 그린 화면이에요. 관절 슬라이더로 움직여 보고, 아래 "깊이별 도달"로 짐칸 안쪽까지 닿는 자세를 볼 수 있어요.</p>
+<h2>깊이별 도달 (계산값)</h2>
+<div class="row"><label>목표 깊이 x</label><input id="depth" type="range" min="0" max="2.75" step="0.05" value="0"><span id="depthv"></span></div>
+<button id="stow">접기</button><button id="deploy">아웃트리거 펴기</button>
+<div id="info"></div>
+<p style="margin-top:6px">빨간 선 = 깊이별로 택배 윗면을 둘 수 있는 최대 높이. 노란 상자 = 그 높이에 놓는 30cm 택배.</p>
+<h2>관절</h2><div id="joints"></div>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+const D = /*DATA*/;
+const P = D.params;
+
+// ── 장면 ──
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xeef1f4);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 100);
+camera.position.set(-2.6, 3.4, 5.6);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(1.5, 0.8, 0); controls.update();
+camera.setViewOffset(innerWidth + 300, innerHeight, 0, 0, innerWidth, innerHeight);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(3, 6, 4); scene.add(sun);
+const grid = new THREE.GridHelper(14, 28, 0xbbbbbb, 0xdddddd); scene.add(grid);
+
+// z-up(URDF) → y-up(three)
+const world = new THREE.Group(); world.rotation.x = -Math.PI / 2; scene.add(world);
+
+// ── URDF 읽기 (상자·원기둥, revolute/prismatic/continuous/fixed) ──
+const xml = new DOMParser().parseFromString(D.urdf, "text/xml");
+const nums = s => (s || "0 0 0").trim().split(/\s+/).map(Number);
+const mats = {};
+xml.querySelectorAll("robot > material").forEach(m => {
+  const c = nums(m.querySelector("color").getAttribute("rgba"));
+  mats[m.getAttribute("name")] = new THREE.MeshStandardMaterial({ color: new THREE.Color(c[0], c[1], c[2]), roughness: 0.6, metalness: 0.15 });
+});
+function setOrigin(obj, el) {
+  const o = el && el.querySelector(":scope > origin");
+  const xyz = nums(o && o.getAttribute("xyz")), rpy = nums(o && o.getAttribute("rpy"));
+  obj.position.set(...xyz); obj.rotation.set(rpy[0], rpy[1], rpy[2], "ZYX");
+}
+const links = {};
+xml.querySelectorAll("robot > link").forEach(l => {
+  const g = new THREE.Group(); g.name = l.getAttribute("name");
+  l.querySelectorAll(":scope > visual").forEach(v => {
+    let geo; const b = v.querySelector("box"), c = v.querySelector("cylinder");
+    if (b) geo = new THREE.BoxGeometry(...nums(b.getAttribute("size")));
+    else { geo = new THREE.CylinderGeometry(+c.getAttribute("radius"), +c.getAttribute("radius"), +c.getAttribute("length"), 24); geo.rotateX(Math.PI / 2); }
+    const m = new THREE.Mesh(geo, mats[v.querySelector("material").getAttribute("name")]);
+    setOrigin(m, v); g.add(m);
+  });
+  links[g.name] = g;
+});
+const joints = {};
+xml.querySelectorAll("robot > joint").forEach(j => {
+  const type = j.getAttribute("type"), name = j.getAttribute("name");
+  const parent = links[j.querySelector("parent").getAttribute("link")], child = links[j.querySelector("child").getAttribute("link")];
+  const frame = new THREE.Group(); setOrigin(frame, j);
+  const motion = new THREE.Group(); frame.add(motion); motion.add(child); parent.add(frame);
+  const ax = new THREE.Vector3(...nums(j.querySelector("axis")?.getAttribute("xyz") || "1 0 0")).normalize();
+  const lim = j.querySelector("limit");
+  joints[name] = { type, motion, ax, lo: lim ? +lim.getAttribute("lower") : -Math.PI, hi: lim ? +lim.getAttribute("upper") : Math.PI, v: 0 };
+});
+world.add(links.base_link);
+function setJ(name, v) {
+  const J = joints[name]; if (!J) return;
+  J.v = Math.min(J.hi, Math.max(J.lo, v));
+  if (J.type === "prismatic") { J.motion.position.copy(J.ax).multiplyScalar(J.v); }
+  else if (J.type !== "fixed") { J.motion.quaternion.setFromAxisAngle(J.ax, J.v); }
+  const s = document.getElementById("j_" + name); if (s) { s.value = J.v; s.nextElementSibling.textContent = J.v.toFixed(2); }
+}
+
+// ── 관절 슬라이더 ──
+const jb = document.getElementById("joints");
+for (const [name, J] of Object.entries(joints)) {
+  if (J.type === "fixed" || name.startsWith("wheel")) continue;
+  const row = document.createElement("div"); row.className = "row";
+  row.innerHTML = `<label title="${name}">${name}</label><input id="j_${name}" type="range" min="${J.lo}" max="${J.hi}" step="0.01" value="0"><span>0.00</span>`;
+  row.querySelector("input").oninput = e => setJ(name, +e.target.value);
+  jb.appendChild(row);
+}
+
+// ── 트럭 짐칸 (로봇 몸체 기준 좌표, z-up) ──
+const T = D.truck, X0 = T.door_x;           // 뒷문 면의 x
+const truck = new THREE.Group(); world.add(truck);
+const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(T.L, T.W, T.H)), new THREE.LineBasicMaterial({ color: 0x444444 }));
+edges.position.set(X0 + T.L / 2, 0, T.floor + T.H / 2); truck.add(edges);
+const floor = new THREE.Mesh(new THREE.BoxGeometry(T.L, T.W, 0.04), new THREE.MeshStandardMaterial({ color: 0x9aa3ad }));
+floor.position.set(X0 + T.L / 2, 0, T.floor - 0.02); truck.add(floor);
+const under = new THREE.Mesh(new THREE.BoxGeometry(T.L, T.W * 0.9, T.floor - 0.05), new THREE.MeshStandardMaterial({ color: 0x5c636b, transparent: true, opacity: 0.35 }));
+under.position.set(X0 + T.L / 2, 0, (T.floor - 0.05) / 2); truck.add(under);
+// 도달 높이선 (양쪽 벽)
+for (const y of [-T.W / 2, T.W / 2]) {
+  const pts = D.reach.map(([x, h]) => new THREE.Vector3(X0 + (T.L - x / 1000), y, T.floor + h / 1000));
+  truck.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xe03131 })));
+}
+const demoBox = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0xf2c14e }));
+world.add(demoBox);
+
+// ── 깊이별 도달 자세 (build.py의 도달 계산과 같은 평면 모델) ──
+const A = P.arm, LI = P.lift, G = P.gripper, LEG = P.support_leg;
+const hmin = LI.shoulder_height_min, hmax = hmin + LI.travel, tz = P.base.clearance + P.base.height;
+function reachAt(xm) {
+  const row = D.reach.reduce((a, r) => (Math.abs(r[0] / 1000 - xm) < Math.abs(a[0] / 1000 - xm) ? r : a));
+  const top = row[1] / 1000;
+  const d = P.dock.box_depth_for_reach;
+  const tip = P.dock.turret_to_door + (T.L - xm) - d / 2;          // 회전대 축 → 흡착판 중심
+  const ya = top + T.floor + G.drop + A.thickness / 2;            // 팔 높이 (월드)
+  const Hs = Math.min(hmax, Math.max(hmin, ya));
+  const dz = ya - Hs, ex = Math.sqrt(Math.max(0, A.upper ** 2 - dz ** 2));
+  const s = Math.atan2(dz, ex);
+  const tele = Math.max(0, tip - ex - A.mid - A.fore);
+  return { top, tip, ya, lift: Hs - hmin, s, tele, inside: tip - P.dock.turret_to_door };
+}
+function showDepth(xm) {
+  document.getElementById("depthv").textContent = xm.toFixed(2);
+  const r = reachAt(xm);
+  setJ("turret_yaw", 0); setJ("lift", r.lift);
+  // joint 축이 (0,-1,0)이라 +값 = 들어 올림
+  setJ("shoulder_pitch", r.s); setJ("elbow1_pitch", -r.s); setJ("elbow2_pitch", 0);
+  setJ("telescope", r.tele); setJ("wrist_pitch", 0); setJ("wrist_rot", 0); setJ("paddle_slide", 0.3);
+  const legNeeded = r.inside > (LEG.required_beyond ?? 1.2);
+  setJ("support_leg_extend", legNeeded ? r.ya - T.floor - 0.05 - LEG.wheel_radius : 0);  // 바퀴가 짐칸 바닥에 닿게
+  for (let i = 0; i < 4; i++) setJ(`outrigger_${i}_joint`, P.outrigger.extend_max);
+  const ok = r.top > 0;
+  demoBox.visible = ok;
+  demoBox.position.set(P.turret.x + r.tip, 0, T.floor + r.top - 0.15);
+  document.getElementById("info").innerHTML = ok
+    ? `깊이 <b>${xm.toFixed(2)}m</b> (앞벽 기준)에서 택배 윗면 최대 <b>${(r.top * 100).toFixed(0)}cm</b><br>
+       팔 높이 ${(r.ya * 100).toFixed(0)}cm · 망원 ${(r.tele * 100).toFixed(0)}cm · 짐칸 안 ${(r.inside).toFixed(2)}m<br>
+       받침바퀴 ${legNeeded ? "<b>필요</b> → 팔 높이가 다리 길이로 제한" : "불필요"}`
+    : `깊이 ${xm.toFixed(2)}m는 이 치수로 닿지 않아요`;
+}
+document.getElementById("depth").oninput = e => showDepth(+e.target.value);
+document.getElementById("stow").onclick = () => {
+  for (const n in joints) setJ(n, 0);
+  setJ("shoulder_pitch", 1.35); setJ("elbow1_pitch", -2.75); setJ("elbow2_pitch", 2.6); demoBox.visible = false;
+  document.getElementById("info").textContent = "접은 자세 (이동할 때)";
+};
+document.getElementById("deploy").onclick = () => { for (let i = 0; i < 4; i++) setJ(`outrigger_${i}_joint`, P.outrigger.extend_max); };
+showDepth(0);
+
+addEventListener("resize", () => {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight;
+  camera.setViewOffset(innerWidth + 300, innerHeight, 0, 0, innerWidth, innerHeight); camera.updateProjectionMatrix();
+});
+window.__sero = { joints, setJ, showDepth, reachAt };
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+</script></body></html>

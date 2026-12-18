@@ -4,8 +4,30 @@
     {
       "name": "p0-output",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "python", "-m", "http.server", "8765", "--directory", "outputs/p0"],
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "http.server",
+        "8765",
+        "--directory",
+        "outputs/p0"
+      ],
       "port": 8765
+    },
+    {
+      "name": "robot-description",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "http.server",
+        "8766",
+        "--directory",
+        "robot/description"
+      ],
+      "port": 8766
     }
   ]
 }

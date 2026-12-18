@@ -59,13 +59,13 @@ class BlockingTracker:
                 bumped.append(q.parcel_id)
         if own > self.max_blocking:
             return False, []
-        c_count = own
-        self._pending = (c, c_count, bumped)
+        self._own = own
         return True, bumped
 
     def commit(self, c: Placement) -> None:
-        pc, own, bumped = self._pending
-        assert pc is c
+        ok, bumped = self.check(c)
+        assert ok, "가림 규칙 위반 배치"
+        own = self._own
         self.items.append(c)
         self.count[c.parcel_id] = own
         for b in bumped:

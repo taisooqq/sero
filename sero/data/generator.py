@@ -17,6 +17,14 @@ SIZE_CLASSES = {
     "대": (0.12, (420, 600), (5.0, 20.0)),
 }
 
+# 규격 상자 (우체국 택배상자 1~6호 근사값, mm — 실제 규격은 확인 필요). 크기 등급별로 고른다.
+STANDARD_BOXES = {
+    "극소": [(220, 190, 90)],
+    "소": [(270, 180, 150), (340, 250, 210)],
+    "중": [(340, 250, 210), (410, 310, 280)],
+    "대": [(480, 380, 340), (520, 480, 400)],
+}
+
 
 def generate_route(n_stops: int = 40, route_no: str = "101", seed: int = 0, same_building_p: float = 0.3) -> Route:
     """권역 A~D에 정류지를 고르게 나누고, 연속된 정류지 일부는 같은 건물로 묶는다."""
@@ -49,8 +57,10 @@ def _sample_class(rng: random.Random) -> str:
 
 
 def generate_parcels(route: Route, seed: int = 0, per_stop: tuple[int, int] = (1, 6),
-                     poly_ratio: float = 0.3, fragile_ratio: float = 0.05, n_foreign: int = 0) -> list[Parcel]:
-    """루트 택배 목록. n_foreign = 목록에 없는 다른 루트 택배 수 (예외 시험용)."""
+                     poly_ratio: float = 0.3, fragile_ratio: float = 0.05, n_foreign: int = 0,
+                     standard_ratio: float = 0.0) -> list[Parcel]:
+    """루트 택배 목록. n_foreign = 목록에 없는 다른 루트 택배 수 (예외 시험용).
+    standard_ratio = 상자 중 규격 상자(1~6호) 비율. 나머지는 등급 범위 안에서 무작위 크기."""
     rng = random.Random(seed + 1000)
     parcels: list[Parcel] = []
 
@@ -62,6 +72,9 @@ def generate_parcels(route: Route, seed: int = 0, per_stop: tuple[int, int] = (1
         if poly:
             h = rng.randint(50, 120)
             weight = round(rng.uniform(wlo, whi) * 0.4, 2)
+        elif rng.random() < standard_ratio:
+            a, b, h = rng.choice(STANDARD_BOXES[cls])
+            weight = round(rng.uniform(wlo, whi), 2)
         else:
             h = rng.randint(max(80, lo // 2), hi)
             weight = round(rng.uniform(wlo, whi), 2)

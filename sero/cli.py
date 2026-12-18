@@ -21,7 +21,7 @@ from sero.planner.verify import verify
 
 METRIC_LABELS = {
     "parcels_total": "루트 택배 수", "loaded": "적재", "unplaced": "미적재",
-    "volume_m3": "적재 부피(m³)", "fill_ratio": "부피 채움률", "weight_kg": "적재 무게(kg)",
+    "volume_m3": "적재 부피(m³)", "fill_ratio": "부피 채움률", "stack_density": "쌓인 부분 밀도", "reachable_fill": "팔 닿는 부피 채움률", "weight_kg": "적재 무게(kg)",
     "blocking_max": "가림 최대(개)", "blocking_avg": "가림 평균(개)", "relocations": "헤집기(빼 두기) 횟수",
     "label_reads": "송장 들어 읽기", "human_interventions": "사람 개입 요청", "est_minutes": "예상 소요(분)",
     "parcels_per_hour": "시간당 적재 개수",
@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         "exceptions": [{**asdict(e), "message": e.message()} for e in res.exceptions],
         "metrics": rep.metrics, "errors": rep.errors,
     }
-    (out / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
 
     print(f"트럭 {truck.name}  루트 {route.id}  정류지 {len(route.stops)}곳  그룹 {len(res.groups)}개")
     for k, v in rep.metrics.items():
@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     if not a.no_viz:
         from sero.viz.plot3d import render
         html = render(truck, res, {p.id: p for p in parcels}, rep.metrics)
-        (out / "plan.html").write_text(html, encoding="utf-8")
+        (out / "plan.html").write_text(html, encoding="utf-8", newline="\n")
         print("3D 결과:", (out / "plan.html").as_posix())
     print("계획 파일:", (out / "plan.json").as_posix())
     return 0 if rep.ok else 1

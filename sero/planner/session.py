@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import math
+
+import numpy as np
 from dataclasses import dataclass, field
 
 from sero.core.models import ExceptionEvent, Parcel, Placement, Route, TruckSpec
@@ -81,6 +83,7 @@ class LoadingSession:
         self.actions: list[Action] = []
         self.exceptions: list[ExceptionEvent] = []
         self.load_index = 0
+        self._proposal = None
 
     # ── 상태 ─────────────────────────────────────────────
     def available(self, pid: str) -> bool:
@@ -141,7 +144,11 @@ class LoadingSession:
         p = self.manifest[pid]
         g = self.group_of_stop[p.stop_code]
         placer = self.side if region == "side" else self.rear
-        c = placer.find(p, g.rank, g.zone, p.stop_code, self.load_index + 1)
+        o, self._proposal = self._proposal, None
+        if o is not None and o.parcel.id == pid and o.placement.door == region:
+            c = placer.commit(o)   # _best_fit에서 미리 찾은 자리
+        else:
+            c = placer.find(p, g.rank, g.zone, p.stop_code, self.load_index + 1)
         if c is None:
             return None
         self.load_index += 1
@@ -151,7 +158,28 @@ class LoadingSession:
         return c
 
     # ── 다음 박스 고르기 ──────────────────────────────────
-    def _choose(self, cands: set[str], lag: dict[str, int]) -> str | None:
+    def _best_fit(self, ranked: list[str], lag: dict[str, int], region: str) -> str:
+        """점수 상위 K개를 미리 놓아 보고, 빈자리에 가장 잘 맞는 택배를 고른다.
+        (위가 비어 보이는 택배는 카메라로 크기를 대략 안다는 전제)"""
+        la = self.r.lookahead
+        if la.k <= 1:
+            return ranked[0]
+        placer = self.side if region == "side" else self.rear
+        best, best_cost = None, None
+        for c in ranked[:la.k]:
+            p = self.manifest[c]
+            g = self.group_of_stop[p.stop_code]
+            o = placer.propose(p, g.rank, g.zone, p.stop_code, self.load_index + 1)
+            if o is None:
+                continue
+            band, fit = o.cost(la.band_mm)
+            cost = (band, fit + la.lag_mm * lag[c])
+            if best_cost is None or cost < best_cost:
+                best, best_cost = c, cost
+                self._proposal = o
+        return best or ranked[0]
+
+    def _choose(self, cands: set[str], lag: dict[str, int], region: str | None = None) -> str | None:
         """후보 중 하나를 '집을 수 있는 상태'로 만든 뒤 고른다. 없으면 None."""
         w = self.r.score
         while True:
@@ -165,7 +193,8 @@ class LoadingSession:
                     else:
                         s -= w.distance * self._dist(c)
                     return s
-                return max(ready, key=score)
+                ranked = sorted(ready, key=score, reverse=True)
+                return self._best_fit(ranked, lag, region) if region else ranked[0]
             # 위가 비었지만 송장이 안 보이는 택배 → 들어서 읽어 본다
             unread = sorted(i for i in self.in_pile if i not in self.known and self.available(i))
             if unread:
@@ -181,9 +210,26 @@ class LoadingSession:
 
     # ── 실행 ─────────────────────────────────────────────
     def run(self) -> PlanResult:
+        self._capacity_check()
         side_ids = self._side_phase()
         self._rear_phase()
         return self._result(side_ids)
+
+    def _capacity_check(self) -> None:
+        """적재 시작 전에 "다 안 들어갈 것 같음"을 먼저 알린다. (송장 데이터의 부피 기준)"""
+        t = self.t
+        usable_l = (t.L - t.door_clearance) * t.W * t.max_stack_height / 1e6
+        if self.r.robot_reach.enabled:  # 팔이 닿는 높이까지만
+            xs = np.arange(0, t.L - t.door_clearance, 10)
+            usable_l = float(np.minimum(self.r.robot_reach.limit(xs), t.max_stack_height).sum()) * 10 * t.W / 1e6
+        expect_l = usable_l * self.r.capacity.expected_fill
+        need_l = sum(p.dims.volume_l for p in self.manifest.values())
+        if need_l > expect_l:
+            self.exceptions.append(ExceptionEvent(
+                "request", "over_capacity",
+                f"용량 초과 예상 (택배 부피 {need_l / 1000:.1f}m³ > 예상 적재량 {expect_l / 1000:.1f}m³)",
+                f"트럭 {t.name}",
+                "관제: 첫 배송 쪽 일부를 다른 차량에 배정할지 정해 주세요 (로봇은 안쪽부터 계속 적재)"))
 
     def _side_phase(self) -> set[str]:
         if not self.side:
@@ -206,7 +252,7 @@ class LoadingSession:
         lag = {c: 0 for c in chosen}
         todo = set(chosen)
         while todo:
-            pid = self._choose(todo, lag)
+            pid = self._choose(todo, lag)  # 옆문 구역은 소형만 → 고르기 단순
             if pid is None:
                 break
             todo.discard(pid)
@@ -241,7 +287,7 @@ class LoadingSession:
             window = [g for g in open_groups
                       if g.zone == ptr.zone and pos[g.rank] - pos[ptr.rank] < self.r.window_size]
             lag = {c: pos[g.rank] - pos[ptr.rank] for g in window for c in remaining[g.rank] - out}
-            pid = self._choose(set(lag), lag)
+            pid = self._choose(set(lag), lag, "rear")
             if pid is None:
                 break
             rank = self.group_of_stop[self.manifest[pid].stop_code].rank

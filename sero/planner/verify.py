@@ -41,6 +41,8 @@ def verify(res: PlanResult, truck: TruckSpec, rules: LoadingRules, parcels: list
             err(f"{c.parcel_id}: 짐칸 밖")
         if c.z1 > t.max_stack_height:
             err(f"{c.parcel_id}: 최대 적재 높이 초과 ({c.z1}mm)")
+        if c.door == "rear" and rules.robot_reach.enabled and c.z1 > rules.robot_reach.limit(c.x) + 1:
+            err(f"{c.parcel_id}: 로봇이 닿는 높이 초과 (깊이 {c.x}mm, 높이 {c.z1}mm)")
         if c.x1 > t.L - t.door_clearance:
             err(f"{c.parcel_id}: 문 앞 여유 공간 침범")
         in_side = c.x < t.side_x1 and c.x1 > t.side_x0 and c.y1 > t.side_y0
@@ -91,8 +93,22 @@ def verify(res: PlanResult, truck: TruckSpec, rules: LoadingRules, parcels: list
         err(f"적재 중량 초과 ({weight:.0f}kg)")
 
     vol = sum(c.dx * c.dy * c.dz for c in pl) / 1e9
+    # 쌓인 부분 밀도: 상자 부피 / (각 바닥 칸의 맨 위 높이까지의 부피). 박스 밑 빈틈이 얼마나 되는지
+    g = 10
+    top = np.zeros((t.L // g + 1, t.W // g + 1), np.int32)
+    for c in pl:
+        sl = (slice(c.x // g, c.x1 // g), slice(c.y // g, c.y1 // g))
+        top[sl] = np.maximum(top[sl], c.z1)
+    envelope = top.sum() * g * g / 1e9
     cap = t.L * t.W * t.max_stack_height / 1e9
     n = len(pl)
+    # 로봇이 닿는 부피 기준 채움률 (팔이 못 닿는 윗공간은 빼고 계산)
+    if rules.robot_reach.enabled:
+        xs = np.arange(0, t.L - t.door_clearance, 10)
+        hs = np.minimum(rules.robot_reach.limit(xs), t.max_stack_height)
+        reach_cap = float(hs.sum()) * 10 * t.W / 1e9
+    else:
+        reach_cap = cap
     est_h = res.est_time_s / 3600
     rep.metrics = {
         "parcels_total": len([p for p in parcels if p.stop_code]),
@@ -100,6 +116,8 @@ def verify(res: PlanResult, truck: TruckSpec, rules: LoadingRules, parcels: list
         "unplaced": len(res.unplaced),
         "volume_m3": round(vol, 2),
         "fill_ratio": round(vol / cap, 3),
+        "stack_density": round(vol / envelope, 3) if envelope else 0.0,
+        "reachable_fill": round(vol / reach_cap, 3),
         "weight_kg": round(weight, 1),
         "blocking_max": max(bc.values(), default=0),
         "blocking_avg": round(float(np.mean(list(bc.values()))) if bc else 0.0, 2),
