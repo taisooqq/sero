@@ -1,0 +1,8 @@
+{
+  "name": "sero-robot-preview",
+  "private": true,
+  "type": "module",
+  "description": "로봇 컨셉 3D 미리보기 — src.html + three.js를 한 파일(index.html)로 묶음",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "three": "0.160.0" }
+}

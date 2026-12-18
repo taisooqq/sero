@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sero 원격 관제 3D 미리보기</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #eef1f5;
+    font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d2430; }
+  #ui { position: absolute; z-index: 3; top: 12px; left: 12px; width: 340px; max-height: calc(100vh - 24px); overflow: auto;
+    background: rgba(255,255,255,.96); border-radius: 12px; padding: 12px 14px; box-shadow: 0 4px 18px rgba(0,0,0,.12);
+    font-size: 12.5px; line-height: 1.45; box-sizing: border-box; }
+  @media (max-width: 900px) { #ui { width: 285px; font-size: 12px; padding: 10px 12px; } }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  h2 { font-size: 12.5px; margin: 12px 0 5px; color: #3a4554; }
+  .sub { color: #5b6677; font-size: 11.5px; }
+  #toggle { position: absolute; top: 12px; left: 12px; z-index: 3; display: none; padding: 7px 12px; border-radius: 8px;
+    border: 1px solid #c9d1dc; background: #fff; cursor: pointer; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .close { float: right; border: none; background: none; font-size: 16px; cursor: pointer; color: #7a8494; padding: 0 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th, td { text-align: left; padding: 3px 4px; border-bottom: 1px solid #e6eaf0; }
+  th { color: #5b6677; font-weight: 600; }
+  tr.busy td { color: #b26a00; }
+  .cmd { display: flex; gap: 6px; }
+  select, .btn { padding: 6px 8px; border-radius: 7px; border: 1px solid #c9d1dc; background: #fff; font-size: 12px; }
+  select { flex: 1; }
+  .btn { cursor: pointer; white-space: nowrap; flex: none; }
+  select { min-width: 0; }
+  .btn.primary { background: #1f5fbf; border-color: #1f5fbf; color: #fff; font-weight: 600; }
+  .row2 { display: flex; gap: 6px; margin-top: 6px; }
+  .row2 .btn { flex: 1; }
+  .robot { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 11.5px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  #log { height: 120px; overflow: auto; background: #f4f6f9; border-radius: 7px; padding: 6px 8px; font-size: 11px; font-family: ui-monospace, Consolas, monospace; }
+  #log div { white-space: nowrap; }
+  details { margin-top: 10px; background: #f4f6f9; border-radius: 8px; padding: 6px 9px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .sl label { display: flex; justify-content: space-between; font-size: 11px; color: #3a4554; margin-top: 4px; }
+  .sl input { width: 100%; }
+  .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px -1px 6px; }
+  .note { color: #7a8494; font-size: 11px; margin-top: 8px; }
+  .lbl { font-size: 11px; background: rgba(24,30,40,.78); color: #fff; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+  .lbl.plate { background: #fff; color: #111; border: 2px solid #111; font-weight: 700; }
+  .lbl.bubble { background: #1f5fbf; }
+  .lbl.route { background: #2f9a6a; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<button id="toggle">☰ 패널 열기</button>
+<div id="ui">
+  <button class="close" id="close" title="패널 접기">✕</button>
+  <h1>sero 원격 관제 (3D 미리보기)</h1>
+  <div class="sub">트럭 3대 · 로봇 3대 · 접이식 크레인형 로봇 · 치수는 모두 가정값</div>
+
+  <h2>오늘 배정표</h2>
+  <table id="assign"><thead><tr><th>번호판</th><th>기사</th><th>루트</th><th>정류지</th></tr></thead><tbody></tbody></table>
+
+  <h2>원격 작업 지시</h2>
+  <div class="cmd">
+    <select id="plateSel"></select>
+    <button class="btn primary" id="dispatch">지시</button>
+  </div>
+  <div class="row2">
+    <button class="btn" id="dispatchAll">전체 자동 배정</button>
+    <button class="btn" id="speed">속도 ×1</button>
+  </div>
+
+  <h2>로봇 상태</h2>
+  <div id="robots"></div>
+
+  <h2>작업 로그</h2>
+  <div id="log"></div>
+
+  <details id="design">
+    <summary>관절 직접 조작 (설계용 · R1이 대기 중일 때)</summary>
+    <div id="sliders"></div>
+    <div class="row2"><button class="btn" id="poseStow">접은 자세</button><button class="btn" id="poseWork">작업 자세</button></div>
+  </details>
+  <details>
+    <summary>그리퍼 (상자 + 비닐)</summary>
+    <div>· 흡착컵 6개 배열 — 작은 택배는 일부만, 큰 박스는 전체 사용<br>
+    · 비닐: 주름형(벨로즈) 컵 + 높은 흡입량으로 구겨진 면도 잡음<br>
+    · 상자: 받침판(포크)을 밑에 넣어 떨어짐 방지, 깊숙이 밀어 넣을 때도 사용<br>
+    · 진공 압력 센서로 "잘 붙었나" 확인 → 실패 시 다시 잡기<br>
+    · 흡착컵이 초록색 = 잡고 있음</div>
+  </details>
+  <div class="legend note">짐칸 바닥 구역: <span style="background:#4f9dde"></span>A 문 쪽 <span style="background:#59b88a"></span>B <span style="background:#e0b64a"></span>C <span style="background:#d9706b"></span>D 맨 안쪽 <span style="background:#8e6bd1"></span>옆문</div>
+  <div class="note">마우스: 왼쪽 드래그 회전 · 휠 확대 · 오른쪽 드래그 이동</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+// ───────── 가정 치수 (m) — 실측 후 수정 ─────────
+const DIM = { L: 2.85, W: 1.60, H: 1.65, floor: 0.78, sideX0: 1.95, sideX1: 2.75 };
+// 좌표계: x = 트럭 앞(운전석) 방향, 뒷문 입구 x=0 / y = 위 / z = 트럭 오른쪽(조수석·옆문 쪽)
+
+// 오늘 배정표 (실제로는 택배사 시스템에서 받아옴)
+const TRUCKS = [
+  { plate: '12가 3456', driver: '기사 A', route: 'R-07', stops: 38, z: -4.6 },
+  { plate: '34나 7812', driver: '기사 B', route: 'R-12', stops: 40, z: 0 },
+  { plate: '56다 2049', driver: '기사 C', route: 'R-21', stops: 35, z: 4.6 },
+];
+const STATION_X = -9, HOMES = [-2.4, 0, 2.4];
+const WAY_X = -4.8, DOCK_X = -1.0, SPEED = 1.4;
+// 로봇 치수
+const TUR = 0.2, SH0 = 0.75, LIFT_MAX = 0.85, A1 = 0.9, A2 = 0.9, L3 = 0.8, CUP = 0.17;
+const deg = d => d * Math.PI / 180;
+const STOW = { yaw: 0, lift: 0, s: deg(90), e1: deg(-170), e2: deg(165), ext: 0, wp: 0, leg: 0 };
+const TRANSIT = { yaw: 0, lift: 0.5, s: deg(70), e1: deg(-140), e2: deg(100), ext: 0, wp: 0, leg: 0 };
+
+// ───────── 장면 ─────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xeef1f5);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 200);
+camera.position.set(-15.5, 13, 12);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(innerWidth, innerHeight);
+Object.assign(labelRenderer.domElement.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none', zIndex: '1' });
+document.body.appendChild(labelRenderer.domElement);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-2.8, 0.3, 0.3);
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a96a8, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(-6, 12, 7); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14 });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0xd5dae1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(60, 120, 0xb8c0cc, 0xc8cfd8); grid.position.y = 0.002; scene.add(grid);
+
+// ───────── 도우미 ─────────
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0.1, ...o });
+function box(w, h, d, m, x, y, z, parent = scene) {
+  const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  g.position.set(x, y, z); g.castShadow = true; g.receiveShadow = true; parent.add(g); return g;
+}
+function cyl(r, h, m, x, y, z, parent = scene, axis = 'y') {
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), m);
+  if (axis === 'z') g.rotation.x = Math.PI / 2;
+  g.position.set(x, y, z); g.castShadow = true; parent.add(g); return g;
+}
+function label(text, x, y, z, parent = scene, cls = '') {
+  const d = document.createElement('div'); d.className = 'lbl ' + cls; d.textContent = text;
+  const o = new CSS2DObject(d); o.position.set(x, y, z); parent.add(o); return o;
+}
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const cardboard = [0xc89b63, 0xb98a55, 0xd4ab77, 0xa97c4b];
+const polyBag = [0xe9ecf2, 0xcfd6e3, 0x9fb3d1];
+const cDark = mat(0x2a2f38), cMetal = mat(0x9aa4b2, { metalness: 0.5, roughness: 0.4 }), cAccent = mat(0xf2a541);
+
+function plateTexture(text) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 512, 128);
+  x.lineWidth = 10; x.strokeStyle = '#111'; x.strokeRect(5, 5, 502, 118);
+  x.fillStyle = '#111'; x.font = 'bold 78px "Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 256, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+// ───────── 트럭 ─────────
+const { L, W, H, floor } = DIM;
+const wallMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+const doorMat = mat(0xc5ceda, { transparent: true, opacity: 0.7 });
+const zoneColors = [0x4f9dde, 0x59b88a, 0xe0b64a, 0xd9706b];
+
+function createTruck(t, seed) {
+  const g = new THREE.Group(); g.position.z = t.z; scene.add(g);
+  box(L + 1.75, 0.18, 1.0, mat(0x3b4048), (L + 1.75) / 2 - 0.1, 0.52, 0, g);
+  box(L, 0.12, W, mat(0x3b4048), L / 2, floor - 0.14, 0, g);
+  box(L + 0.04, 0.08, W + 0.08, mat(0x8d96a3), L / 2, floor - 0.04, 0, g);
+  box(L, H, 0.04, wallMat, L / 2, floor + H / 2, -W / 2 - 0.02, g);
+  box(0.04, H, W, wallMat, L + 0.02, floor + H / 2, 0, g);
+  box(L, 0.04, W + 0.08, wallMat, L / 2, floor + H + 0.02, 0, g);
+  box(DIM.sideX0, H, 0.04, wallMat, DIM.sideX0 / 2, floor + H / 2, W / 2 + 0.02, g);
+  box(L - DIM.sideX1, H, 0.04, wallMat, (DIM.sideX1 + L) / 2, floor + H / 2, W / 2 + 0.02, g);
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L, H, W)), new THREE.LineBasicMaterial({ color: 0x55657a }));
+  e.position.set(L / 2, floor + H / 2, 0); g.add(e);
+  const sd = new THREE.Group(); sd.position.set(DIM.sideX1, floor + H / 2, W / 2 + 0.02); sd.rotation.y = deg(80); g.add(sd);
+  box(DIM.sideX1 - DIM.sideX0, H, 0.03, doorMat, -(DIM.sideX1 - DIM.sideX0) / 2, 0, 0, sd);
+  for (const s of [-1, 1]) {
+    const dg = new THREE.Group(); dg.position.set(0, floor + H / 2, s * W / 2); dg.rotation.y = s * deg(108); g.add(dg);
+    box(0.03, H, W / 2, doorMat, 0, 0, -s * W / 4, dg);
+  }
+  box(1.45, 1.55, 1.72, mat(0xf3f5f8), L + 0.845, 1.275, 0, g);
+  box(0.04, 0.62, 1.5, mat(0x2b3d57, { roughness: 0.2 }), L + 1.585, 1.65, 0, g);
+  for (const wx of [0.75, L + 0.95]) for (const wz of [-0.72, 0.72]) cyl(0.33, 0.24, mat(0x22262c), wx, 0.33, wz, g, 'z');
+  // 범퍼 + 번호판
+  box(0.1, 0.14, 1.7, mat(0x3b4048), -0.06, 0.5, 0, g);
+  t.plateMat = new THREE.MeshStandardMaterial({ map: plateTexture(t.plate), emissive: 0xffd400, emissiveIntensity: 0 });
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.13), t.plateMat);
+  plate.position.set(-0.115, 0.5, 0); plate.rotation.y = -Math.PI / 2; g.add(plate);
+  t.plateWorld = new THREE.Vector3(-0.115, 0.5, t.z);
+  // 구역 표시
+  zoneColors.forEach((c, i) => {
+    const z = new THREE.Mesh(new THREE.BoxGeometry(L / 4 - 0.03, 0.01, W - 0.04), new THREE.MeshStandardMaterial({ color: c, transparent: true, opacity: 0.45 }));
+    z.position.set(i * L / 4 + L / 8, floor + 0.006, 0); g.add(z);
+  });
+  const sz = new THREE.Mesh(new THREE.BoxGeometry(DIM.sideX1 - DIM.sideX0, 0.012, 0.5), new THREE.MeshStandardMaterial({ color: 0x8e6bd1, transparent: true, opacity: 0.5 }));
+  sz.position.set((DIM.sideX0 + DIM.sideX1) / 2, floor + 0.008, W / 2 - 0.25); g.add(sz);
+  label(t.plate, L / 2, floor + H + 0.3, 0, g, 'plate');
+  t.routeLabel = label('', L / 2, floor + H + 0.62, 0, g, 'route'); t.routeLabel.visible = false;
+  t.group = g;
+  t.slots = [{ z: -0.52, h: 0 }, { z: 0, h: 0 }, { z: 0.52, h: 0 }];
+  t.busy = false;
+  t.pile = makePile(new THREE.Vector2(-2.2, t.z - 1.8), seed);
+}
+
+// 뒷문 앞 택배 더미
+function makePile(center, seed) {
+  const r = rng(seed), cell = 0.05, hm = new Map(), list = [];
+  const key = (i, j) => i + ',' + j;
+  for (let n = 0; n < 60; n++) {
+    const poly = r() < 0.3;
+    const w = poly ? 0.28 + r() * 0.18 : 0.2 + r() * 0.26, d = poly ? 0.22 + r() * 0.18 : 0.2 + r() * 0.26;
+    const h = poly ? 0.05 + r() * 0.05 : 0.15 + r() * 0.25;
+    const a = r() * Math.PI * 2, rad = 0.85 * Math.pow(r(), 1.4);
+    const x = center.x + Math.cos(a) * rad, z = center.y + Math.sin(a) * rad;
+    const i0 = Math.floor((x - w / 2) / cell), i1 = Math.floor((x + w / 2) / cell);
+    const j0 = Math.floor((z - d / 2) / cell), j1 = Math.floor((z + d / 2) / cell);
+    let base = 0;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) base = Math.max(base, hm.get(key(i, j)) || 0);
+    if (base + h > 1.0) continue;
+    const color = poly ? polyBag[(r() * 3) | 0] : cardboard[(r() * 4) | 0];
+    const mesh = box(w, h, d, poly ? mat(color, { roughness: 0.35 }) : mat(color), x, base + h / 2, z);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) hm.set(key(i, j), base + h);
+    list.push({ mesh, x, z, w, h, d, base, top: base + h, poly, color, taken: false });
+  }
+  label('택배 더미 (순서 없음 · 상자+비닐)', center.x, 1.25, center.y);
+  return list;
+}
+
+// 로봇 대기소
+for (const hz of HOMES) {
+  box(1.3, 0.02, 1.0, mat(0x9fb3d1), STATION_X, 0.01, hz);
+  box(0.12, 0.5, 0.5, mat(0x4a5464), STATION_X - 0.75, 0.25, hz);
+  box(0.03, 0.06, 0.2, mat(0x58d68d, { emissive: 0x2ecc71, emissiveIntensity: 0.6 }), STATION_X - 0.68, 0.42, hz);
+}
+label('로봇 대기소 (충전)', STATION_X - 0.3, 1.0, HOMES[0] - 0.9);
+
+// ───────── 로봇 (접이식 크레인형) ─────────
+function makeRobot(id, homeZ) {
+  const g = new THREE.Group(); scene.add(g);
+  const P = {}, body = mat(0x2f6fd0), body2 = mat(0x3d7fe0);
+  for (const sx of [-0.33, 0.33]) for (const sz of [-0.27, 0.27]) cyl(0.08, 0.07, cDark, sx, 0.08, sz, g, 'z');
+  box(0.95, 0.32, 0.62, body, 0, 0.24, 0, g);
+  box(0.03, 0.08, 0.62, cAccent, 0.49, 0.16, 0, g);
+  P.lampMat = mat(0x2ecc71, { emissive: 0x2ecc71, emissiveIntensity: 0.8 });
+  box(0.08, 0.05, 0.08, P.lampMat, -0.38, 0.425, 0, g);
+  box(0.1, 0.04, 0.16, cDark, 0.32, 0.42, 0, g);           // 위를 보는 카메라 (들어 올린 택배 밑면 바코드)
+  // 아웃트리거 (크레인처럼 옆으로 펴서 고정)
+  P.outr = [];
+  for (const sx of [-0.36, 0.36]) for (const sz of [-1, 1]) {
+    const og = new THREE.Group(); og.position.set(sx, 0.2, sz * 0.31); g.add(og);
+    const bg = new THREE.Group(); og.add(bg);
+    box(0.07, 0.06, 0.55, cAccent, 0, 0, -sz * 0.24, bg);
+    box(0.05, 0.2, 0.05, cMetal, 0, -0.05, sz * 0.035, bg);
+    const pad = box(0.15, 0.025, 0.15, cDark, 0, -0.1, sz * 0.035, bg);
+    P.outr.push({ bg, pad, sz });
+  }
+  // 회전대 + 높이 조절 기둥
+  P.turret = new THREE.Group(); P.turret.position.set(TUR, 0.4, 0); g.add(P.turret);
+  cyl(0.2, 0.05, cDark, 0, 0.025, 0, P.turret);
+  box(0.17, 0.3, 0.17, cMetal, 0, 0.2, 0, P.turret);
+  P.colIn = box(0.12, 0.9, 0.12, mat(0xc3cad4, { metalness: 0.5 }), 0, -0.1, 0, P.turret);
+  P.cam = new THREE.Object3D(); P.cam.position.set(0.1, 0.3, 0); P.turret.add(P.cam);
+  box(0.06, 0.06, 0.1, cDark, 0.1, 0.3, 0, P.turret);       // 번호판·더미 인식 카메라
+  // 팔: 어깨 → 팔꿈치1 → 팔꿈치2(+신축) → 손목 → 그리퍼
+  P.sh = new THREE.Group(); P.turret.add(P.sh);
+  cyl(0.07, 0.15, cDark, 0, 0, 0, P.sh, 'z');
+  box(A1, 0.1, 0.1, body, A1 / 2, 0, 0, P.sh);
+  P.e1 = new THREE.Group(); P.e1.position.x = A1; P.sh.add(P.e1);
+  cyl(0.06, 0.13, cDark, 0, 0, 0, P.e1, 'z');
+  box(A2, 0.09, 0.09, body2, A2 / 2, 0, 0, P.e1);
+  P.e2 = new THREE.Group(); P.e2.position.x = A2; P.e1.add(P.e2);
+  cyl(0.055, 0.12, cDark, 0, 0, 0, P.e2, 'z');
+  box(L3, 0.08, 0.08, body, L3 / 2, 0, 0, P.e2);
+  P.l3in = box(L3, 0.055, 0.055, cMetal, L3 / 2, 0, 0, P.e2);
+  // 중간 받침바퀴 (팔꿈치2에서 짐칸 바닥으로 내림)
+  P.leg = new THREE.Group(); P.e2.add(P.leg);
+  P.legMesh = box(0.035, 1, 0.035, cAccent, 0, -0.5, 0, P.leg);
+  P.legWheel = cyl(0.05, 0.04, cDark, 0, -1, 0, P.leg, 'z');
+  // 손목 + 하이브리드 그리퍼
+  P.wr = new THREE.Group(); P.wr.position.x = L3; P.e2.add(P.wr);
+  box(0.08, 0.08, 0.08, cDark, 0, -0.04, 0, P.wr);
+  box(0.36, 0.03, 0.3, mat(0x4a5464), 0, -0.095, 0, P.wr);
+  P.cupMat = mat(0x444b55);
+  for (const cx of [-0.12, 0, 0.12]) for (const cz of [-0.08, 0.08]) cyl(0.032, 0.06, P.cupMat, cx, -0.14, cz, P.wr);
+  const bubble = label('', 0, 2.25, 0, g, 'bubble'); bubble.visible = false;
+  label(id, 0, 1.95, 0, g);
+  const R = { id, g, P, bubble, home: { x: STATION_X, z: homeZ }, queue: [], cur: null, carry: null, carryMesh: null, status: '대기', job: null,
+    st: { x: STATION_X, z: homeZ, h: 0, outrig: 0, ...STOW } };
+  applyRobot(R);
+  return R;
+}
+
+function applyRobot(R) {
+  const s = R.st, P = R.P;
+  R.g.position.set(s.x, 0, s.z); R.g.rotation.y = s.h;
+  for (const o of P.outr) { o.bg.position.z = o.sz * 0.5 * s.outrig; o.pad.position.y = -0.1 - 0.075 * s.outrig; }
+  P.turret.rotation.y = s.yaw;
+  P.colIn.position.y = 0.35 + s.lift - 0.45;
+  P.sh.position.y = 0.35 + s.lift;
+  P.sh.rotation.z = s.s; P.e1.rotation.z = s.e1; P.e2.rotation.z = s.e2;
+  P.l3in.position.x = L3 / 2 + s.ext; P.wr.position.x = L3 + s.ext;
+  P.wr.rotation.z = -(s.s + s.e1 + s.e2) + s.wp;
+  P.leg.rotation.z = -(s.s + s.e1);
+  const lg = Math.max(0.001, s.leg);
+  P.legMesh.scale.y = lg; P.legMesh.position.y = -lg / 2; P.legWheel.position.y = -lg;
+  P.leg.visible = s.leg > 0.02;
+}
+
+// 역기구학: 흡착컵 끝이 목표점 p에 닿도록 (a3 = 마지막 팔 절대 각도)
+function turretPos(st) { return { x: st.x + TUR * Math.cos(st.h), z: st.z - TUR * Math.sin(st.h) }; }
+function ik(R, p, a3, ext) {
+  const s = R.st, tp = turretPos(s);
+  const dx = p.x - tp.x, dz = p.z - tp.z, r = Math.hypot(dx, dz);
+  const yaw = wrap(Math.atan2(-dz, dx) - s.h);
+  const ty = p.y + CUP, l3 = L3 + ext;
+  const ex = r - l3 * Math.cos(a3), ey = ty - l3 * Math.sin(a3);
+  const shY = clamp(ey + 0.05, SH0, SH0 + LIFT_MAX);
+  const px = ex, py = ey - shY, d = Math.min(Math.hypot(px, py), A1 + A2 - 0.01);
+  const E = Math.acos(clamp((d * d - A1 * A1 - A2 * A2) / (2 * A1 * A2), -1, 1));
+  const sA = Math.atan2(py, px) + Math.atan2(A2 * Math.sin(E), A1 + A2 * Math.cos(E));
+  return { yaw, lift: shY - SH0, s: sA, e1: -E, e2: a3 - (sA - E), ext, wp: 0 };
+}
+// 팔꿈치2가 짐칸 안이면 받침바퀴 길이 계산
+function legFor(R, q, t) {
+  const s = R.st, tp = turretPos(s), phi = s.h + q.yaw;
+  const rr = A1 * Math.cos(q.s) + A2 * Math.cos(q.s + q.e1);
+  const y = SH0 + q.lift + A1 * Math.sin(q.s) + A2 * Math.sin(q.s + q.e1);
+  const x = tp.x + rr * Math.cos(phi), z = tp.z - rr * Math.sin(phi);
+  return (x > 0.15 && x < L && Math.abs(z - t.z) < W / 2) ? Math.max(0, y - floor - 0.05) : 0;
+}
+
+// ───────── 작업 (원격 지시 → 자동 수행) ─────────
+const robots = HOMES.map((z, i) => makeRobot('R' + (i + 1), z));
+TRUCKS.forEach((t, i) => createTruck(t, 11 + i * 17));
+const scanLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+  new THREE.LineDashedMaterial({ color: 0xffb000, dashSize: 0.12, gapSize: 0.08 }));
+scanLine.visible = false; scene.add(scanLine);
+let scanning = null;
+
+function covered(b, pile) {
+  return pile.some(c => c !== b && !c.taken && c.base >= b.top - 0.01 &&
+    Math.abs(c.x - b.x) < (c.w + b.w) / 2 && Math.abs(c.z - b.z) < (c.d + b.d) / 2);
+}
+function choosePick(R, t) {
+  const tp = turretPos(R.st); let best = null, bs = -1e9;
+  for (const b of t.pile) {
+    if (b.taken) continue;
+    const r = Math.hypot(b.x - tp.x, b.z - tp.z);
+    if (r > 2.8 || r < 1.0 || covered(b, t.pile)) continue;
+    const sc = b.top * 2 - r * 0.3;
+    if (sc > bs) { bs = sc; best = b; }
+  }
+  return best;
+}
+function pickExt(R, b) { const tp = turretPos(R.st); const r = Math.hypot(b.x - tp.x, b.z - tp.z); return clamp((r - 1.6) / Math.cos(deg(45)) - L3, 0, 0.8); }
+const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+function grab(R, b) {
+  b.taken = true; scene.remove(b.mesh);
+  const m = new THREE.Group();
+  box(b.w, b.h, b.d, b.poly ? mat(b.color, { roughness: 0.35 }) : mat(b.color), 0, -CUP - b.h / 2, 0, m);
+  if (!b.poly) {   // 받침판(포크)
+    box(b.w + 0.04, 0.012, b.d, cMetal, 0, -CUP - b.h - 0.008, 0, m);
+    box(0.015, b.h + 0.03, b.d, cMetal, -b.w / 2 - 0.02, -CUP - b.h / 2, 0, m);
+  }
+  R.P.wr.add(m); R.carryMesh = m; R.carry = b;
+  R.P.cupMat.color.set(0x2ecc71);
+}
+function release(R, t, slot) {
+  const b = R.carry;
+  R.P.wr.remove(R.carryMesh); R.carryMesh = null; R.carry = null;
+  box(b.w, b.h, b.d, b.poly ? mat(b.color, { roughness: 0.35 }) : mat(b.color), slot.x, floor + slot.col.h + b.h / 2, t.z + slot.col.z);
+  slot.col.h += b.h;
+  R.P.cupMat.color.set(0x444b55);
+}
+function nextSlot(t, b) {
+  const col = t.slots.reduce((a, c) => (c.h < a.h ? c : a));
+  return { col, x: L - 0.03 - b.w / 2 };
+}
+
+function headingTo(R, x, z) { return Math.atan2(-(z - R.st.z), x - R.st.x); }
+function goTo(q, x, z, log) {
+  q.push({ tw: R => ({ h: headingTo(R, x, z) }), dur: 0.6, log, skipIf: R => Math.hypot(x - R.st.x, z - R.st.z) < 0.01 });
+  q.push({ tw: { x, z }, dur: R => Math.hypot(x - R.st.x, z - R.st.z) / SPEED });
+}
+function say(R, text) { R.bubble.element.textContent = text; R.bubble.visible = !!text; }
+
+function buildJob(R, t) {
+  const q = R.queue, N = 3;
+  let pick = null, slot = null, stop = 0;
+  t.busy = true; R.status = '작업 중'; R.job = t;
+  R.P.lampMat.color.set(0xf39c12); R.P.lampMat.emissive.set(0xf39c12);
+  q.push({ fn: () => say(R, '원격 지시 수신: ' + t.plate), dur: 0.8, log: `원격 지시 수신 → 트럭 ${t.plate}` });
+  goTo(q, WAY_X, R.home.z, '대기소 출발');
+  goTo(q, WAY_X, t.z);
+  goTo(q, DOCK_X, t.z, `트럭 ${t.plate} 뒤로 이동`);
+  q.push({ tw: { h: 0 }, dur: 0.6, fn: () => say(R, '') });
+  q.push({ fn: () => { scanning = { R, t }; say(R, '📷 번호판 인식 중…'); }, dur: 1.8, log: '번호판 인식 중…' });
+  q.push({ fn: () => { scanning = null; t.plateMat.emissiveIntensity = 0;
+    say(R, `${t.plate} ✓ → ${t.route}`); t.routeLabel.element.textContent = `${t.route} · ${t.driver} · 정류지 ${t.stops}곳`; t.routeLabel.visible = true; },
+    dur: 1.2, log: `번호판 ${t.plate} 확인 → 배정표 조회: 루트 ${t.route} (${t.driver}, 정류지 ${t.stops}곳)` });
+  q.push({ tw: { outrig: 1 }, dur: 1.2, log: '다리(아웃트리거) 펴서 고정', fn: () => say(R, '') });
+  q.push({ tw: TRANSIT, dur: 1.6, log: '팔 펴기' });
+  q.push({ fn: () => say(R, '더미 스캔 · 송장 읽기'), dur: 1.2, log: '더미 스캔 — 보이는 송장·바코드 미리 읽기' });
+  for (let i = 0; i < N; i++) {
+    q.push({ fn: () => { pick = choosePick(R, t); say(R, ''); }, dur: 0 });
+    q.push({ tw: () => pick ? ik(R, v3(pick.x, pick.top + 0.3, pick.z), deg(-45), pickExt(R, pick)) : {}, dur: 1.6,
+      log: () => pick ? `택배 집으러 감 (${pick.poly ? '비닐' : '상자'}, 위에 가린 것 없는 것 중 선택)` : '집을 택배 없음' });
+    q.push({ tw: () => pick ? ik(R, v3(pick.x, pick.top, pick.z), deg(-45), pickExt(R, pick)) : {}, dur: 0.7 });
+    q.push({ fn: () => { if (!pick) return; grab(R, pick); stop = t.stops - ((Math.random() * 9) | 0); say(R, `정류지 ${stop} → 구역 D`); }, dur: 0.6,
+      log: () => pick ? `흡착 ${pick.poly ? '(벨로즈 컵)' : '+ 받침판'} → 바코드 읽음: 정류지 ${stop} → 구역 D (맨 안쪽)` : null });
+    q.push({ tw: () => pick ? ik(R, v3(pick.x, pick.top + 0.5, pick.z), deg(-45), pickExt(R, pick)) : {}, dur: 0.7 });
+    q.push({ tw: TRANSIT, dur: 1.6 });
+    q.push({ fn: () => { slot = R.carry ? nextSlot(t, R.carry) : null; }, dur: 0 });
+    q.push({ tw: () => { if (!slot) return {}; const p = ik(R, v3(slot.x, floor + slot.col.h + R.carry.h + 0.25, t.z + slot.col.z), 0, 0.8); p.leg = legFor(R, p, t); return p; },
+      dur: 2.0, log: () => slot ? '짐칸 안쪽으로 팔 넣기 · 중간 받침바퀴 내림' : null });
+    q.push({ tw: () => { if (!slot) return {}; const p = ik(R, v3(slot.x, floor + slot.col.h + R.carry.h, t.z + slot.col.z), 0, 0.8); p.leg = legFor(R, p, t); return p; }, dur: 0.8 });
+    q.push({ fn: () => { if (slot) release(R, t, slot); say(R, ''); }, dur: 0.5, log: () => slot ? '내려놓기 ✓' : null });
+    q.push({ tw: () => { if (!slot) return {}; const p = ik(R, v3(slot.x - 0.3, floor + slot.col.h + 0.35, t.z + slot.col.z), 0, 0.5); p.leg = legFor(R, p, t); return p; }, dur: 0.8 });
+    q.push({ tw: { leg: 0 }, dur: 0.4 });
+    q.push({ tw: TRANSIT, dur: 1.4 });
+  }
+  q.push({ tw: STOW, dur: 1.6, log: `시연용 ${N}개 적재 완료 (실제로는 루트 전체를 반복)` });
+  q.push({ tw: { outrig: 0 }, dur: 1.0, log: '다리 접기' });
+  q.push({ fn: () => { t.routeLabel.visible = false; t.busy = false; }, dur: 0 });
+  goTo(q, WAY_X, t.z, '대기소로 복귀');
+  goTo(q, WAY_X, R.home.z);
+  goTo(q, R.home.x, R.home.z);
+  q.push({ tw: { h: 0 }, dur: 0.6 });
+  q.push({ fn: () => { R.status = '대기'; R.job = null; R.P.lampMat.color.set(0x2ecc71); R.P.lampMat.emissive.set(0x2ecc71); addLog(R.id, '대기소 도착 · 충전'); }, dur: 0 });
+}
+
+function runQueue(R, dt) {
+  let guard = 0;
+  while (dt >= 0 && guard++ < 20) {
+    if (!R.cur) {
+      if (!R.queue.length) return;
+      const c = R.queue.shift();
+      if (c.skipIf && c.skipIf(R)) continue;
+      c.t = 0; c.from = { ...R.st };
+      c.dur = typeof c.dur === 'function' ? c.dur(R) : (c.dur || 0);
+      if (typeof c.tw === 'function') c.tw = c.tw(R);
+      if (c.tw) for (const k of ['h', 'yaw']) if (k in c.tw) c.tw[k] = c.from[k] + wrap(c.tw[k] - c.from[k]);
+      if (c.fn) c.fn(R);
+      const lg = typeof c.log === 'function' ? c.log(R) : c.log;
+      if (lg) addLog(R.id, lg);
+      R.cur = c;
+    }
+    const c = R.cur; c.t += dt; dt = 0;
+    const f = c.dur > 0 ? Math.min(1, c.t / c.dur) : 1;
+    if (c.tw) { const e = f * f * (3 - 2 * f); for (const k in c.tw) R.st[k] = c.from[k] + (c.tw[k] - c.from[k]) * e; applyRobot(R); }
+    if (f >= 1) { R.cur = null; dt = c.dur > 0 ? c.t - c.dur : 0; if (c.dur > 0) break; } else break;
+  }
+}
+
+// ───────── UI ─────────
+const logEl = document.getElementById('log');
+function addLog(id, text) {
+  const d = document.createElement('div');
+  const n = new Date(), p2 = v => String(v).padStart(2, '0');
+  const tm = `${p2(n.getHours())}:${p2(n.getMinutes())}:${p2(n.getSeconds())}`;
+  d.textContent = `${tm} ${id} ${text}`;
+  logEl.prepend(d);
+  while (logEl.children.length > 60) logEl.lastChild.remove();
+}
+function renderTables() {
+  document.querySelector('#assign tbody').innerHTML = TRUCKS.map(t =>
+    `<tr class="${t.busy ? 'busy' : ''}"><td><b>${t.plate}</b></td><td>${t.driver}</td><td>${t.route}</td><td>${t.stops}</td></tr>`).join('');
+  document.getElementById('robots').innerHTML = robots.map(R =>
+    `<div class="robot"><span class="dot" style="background:${R.status === '대기' ? '#2ecc71' : '#f39c12'}"></span><b>${R.id}</b> · ${R.status}${R.job ? ' → ' + R.job.plate : ' (대기소)'}</div>`).join('');
+  const busyR1 = robots[0].status !== '대기';
+  document.querySelectorAll('#sliders input, #poseStow, #poseWork').forEach(e => e.disabled = busyR1);
+}
+const sel = document.getElementById('plateSel');
+sel.innerHTML = TRUCKS.map((t, i) => `<option value="${i}">${t.plate} (${t.route})</option>`).join('');
+function dispatch(t) {
+  if (t.busy) { addLog('관제', `${t.plate}: 이미 작업 중`); return; }
+  const idle = robots.filter(R => R.status === '대기').sort((a, b) => Math.abs(a.home.z - t.z) - Math.abs(b.home.z - t.z));
+  if (!idle.length) { addLog('관제', '대기 중인 로봇 없음'); return; }
+  addLog('관제', `${t.plate} → ${idle[0].id} 배정`);
+  buildJob(idle[0], t); renderTables();
+}
+document.getElementById('dispatch').onclick = () => dispatch(TRUCKS[+sel.value]);
+document.getElementById('dispatchAll').onclick = () => TRUCKS.forEach(t => { if (!t.busy) dispatch(t); });
+let speed = 1;
+document.getElementById('speed').onclick = e => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; e.target.textContent = `속도 ×${speed}`; };
+
+// 설계용 관절 슬라이더 (R1)
+const SL = [['yaw', '회전 (°)', -180, 180, 1, true], ['lift', '기둥 높이 (m)', 0, LIFT_MAX, 0.01], ['s', '어깨 (°)', -30, 100, 1, true],
+  ['e1', '팔꿈치1 (°)', -175, 30, 1, true], ['e2', '팔꿈치2 (°)', -60, 175, 1, true], ['ext', '팔 늘리기 (m)', 0, 0.8, 0.01],
+  ['wp', '손목 꺾기 (°)', -60, 60, 1, true], ['outrig', '다리 펴기', 0, 1, 0.01], ['leg', '받침바퀴 (m)', 0, 1, 0.01]];
+const slBox = document.getElementById('sliders');
+for (const [k, name, mn, mx, stp, isDeg] of SL) {
+  const d = document.createElement('div'); d.className = 'sl';
+  d.innerHTML = `<label><span>${name}</span><span id="v_${k}"></span></label><input type="range" id="s_${k}" min="${mn}" max="${mx}" step="${stp}">`;
+  slBox.appendChild(d);
+  d.querySelector('input').addEventListener('input', e => {
+    const R = robots[0]; if (R.status !== '대기') return;
+    R.st[k] = isDeg ? deg(+e.target.value) : +e.target.value; applyRobot(R); syncSliders();
+  });
+}
+function syncSliders() {
+  const s = robots[0].st;
+  for (const [k, , , , stp, isDeg] of SL) {
+    const v = isDeg ? s[k] * 180 / Math.PI : s[k];
+    document.getElementById('s_' + k).value = v;
+    document.getElementById('v_' + k).textContent = v.toFixed(stp < 1 ? 2 : 0);
+  }
+}
+function setPose(p) { const R = robots[0]; if (R.status !== '대기') return; Object.assign(R.st, p); applyRobot(R); syncSliders(); }
+document.getElementById('poseStow').onclick = () => setPose({ ...STOW, outrig: 0 });
+document.getElementById('poseWork').onclick = () => setPose({ yaw: 0, lift: 0.6, s: deg(15), e1: deg(-25), e2: deg(10), ext: 0.8, wp: 0, outrig: 1, leg: 0 });
+syncSliders();
+
+// 레이아웃: 패널이 가린 만큼 장면 중심 이동
+const ui = document.getElementById('ui'), toggleBtn = document.getElementById('toggle');
+function layout() {
+  camera.aspect = innerWidth / innerHeight;
+  const pw = ui.style.display === 'none' ? 0 : ui.offsetWidth + 24;
+  camera.setViewOffset(innerWidth + pw, innerHeight, 0, 0, innerWidth, innerHeight);
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
+}
+function setPanel(open) { ui.style.display = open ? '' : 'none'; toggleBtn.style.display = open ? 'none' : 'block'; layout(); }
+document.getElementById('close').onclick = () => setPanel(false);
+toggleBtn.onclick = () => setPanel(true);
+addEventListener('resize', layout);
+layout();
+renderTables();
+addLog('관제', '시뮬레이션 준비 — 번호판을 골라 "지시"를 누르세요');
+
+const clock = new THREE.Clock(); let uiT = 0;
+const tmp = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05) * speed;
+  robots.forEach(R => runQueue(R, dt));
+  if (scanning) {
+    scanning.R.P.cam.getWorldPosition(tmp);
+    scanLine.geometry.setFromPoints([tmp.clone(), scanning.t.plateWorld]); scanLine.computeLineDistances(); scanLine.visible = true;
+    scanning.t.plateMat.emissiveIntensity = 0.4 + 0.4 * Math.sin(performance.now() / 120);
+  } else scanLine.visible = false;
+  if ((uiT += dt) > 0.3) { uiT = 0; renderTables(); }
+  controls.update(); renderer.render(scene, camera); labelRenderer.render(scene, camera);
+});
+window.__sero = { robots, TRUCKS, dispatch, ik };
+</script>
+</body>
+</html>
