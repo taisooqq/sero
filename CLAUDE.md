@@ -6,22 +6,26 @@ Vision AI + VLM + LLM + 최적화 솔버 + ROS 2 + 시뮬레이션.
 ## 현재 단계 (2026-12-18)
 - **구상·틀 잡기 단계.** 코드·환경 설치는 사용자가 요청할 때만 진행한다.
 - 설계 문서: [docs/architecture.md](docs/architecture.md)
-- 필요한 스킬·MCP와 설치법: [docs/tooling.md](docs/tooling.md)
+- 필요한 스킬·MCP와 장비별 세팅: [docs/tooling.md](docs/tooling.md)
 
-## 실행 환경
-| 용도 | 기기 | 비고 |
-|---|---|---|
-| **실제 구동** | MacBook M1 Pro (macOS, ARM64) | NVIDIA 없음 → Isaac Sim 불가 |
-| 구상·문서 편집 | Windows 11 PC | Intel 내장 그래픽만 있음, WSL2 Ubuntu 24.04 있음 |
+## 실행 환경 (장비 역할)
+| 장비 | 사양 | OS | 역할 | 필수? |
+|---|---|---|---|---|
+| **우분투 PC** (집 데스크톱) | i7-7700K, GTX 1060 6GB, RAM 16GB | **Ubuntu 24.04 듀얼부팅** | **주력 실행**: ROS 2, MoveIt 2, Gazebo, YOLO(CUDA), 플래너, DB, LLM/VLM | **P1부터 필수** |
+| 맥북 M1 Pro | RAM 16GB | macOS 그대로 (듀얼부팅 안 함) | 개발 + **선택적 VLM 서버(MLX)**. 필요 시 UTM/Docker로 ROS 2 노드 테스트 | 선택 |
+| Windows PC | Intel 내장 그래픽 | Windows 11 | 문서·설계 작업 | 실행용 아님 |
 
-- 모든 코드·스크립트는 **맥(ARM64)에서 돌아가는 것이 기준**이다. Windows 전용 경로·명령(`C:\...`, `.exe`, PowerShell 전용 문법)을 코드나 설정에 넣지 않는다.
-- 경로는 상대경로, 실행은 `python -m ...` / `uv run ...` 형태로 OS에 독립적으로 쓴다.
+- 코드의 기준 환경은 **Ubuntu 24.04 (x86_64)** 이다. 단, P0 플래너와 AI 모델 서버 코드는 맥에서도 돌아가야 한다.
+- Windows 전용 경로·명령(`C:\...`, `.exe`, PowerShell 전용 문법)을 코드나 설정에 넣지 않는다. 경로는 상대경로, 실행은 `python -m ...` / `uv run ...`.
+- **ROS 2는 우분투 PC에만** 설치한다. 맥의 모델 서버와는 **HTTP**로 통신한다.
+- 모델 서버 주소는 설정값으로 둔다 (같은 PC든 맥이든 주소만 바꾸면 되게).
 
 ## 확정된 결정
-- **트럭**: 1톤 탑차, **뒷문 + 옆문** 모델 한 종류로 시작. 단, 트럭 규격은 코드에 박지 말고 `TruckSpec` 데이터로 받는다 (나중에 차종 확장).
+- **트럭**: 1톤 탑차, **뒷문 + 옆문** 모델 한 종류로 시작. 트럭 규격은 코드에 박지 않고 `TruckSpec` 데이터로 받는다 (나중에 차종 확장).
 - **카메라 2대**: 전체 조망 고정 카메라 + 로봇 손목 카메라.
-- **시뮬레이터**: MuJoCo (맥 네이티브). ROS 2는 RoboStack(conda)으로 연결.
-- **LLM/VLM**: 맥 로컬 실행 (MLX 또는 Ollama), Qwen 계열 우선.
+- **시뮬레이터: Gazebo (Harmonic) 로 통일.** ROS 2 Jazzy·MoveIt 2와 공식 연동. MuJoCo는 대량 반복 실험(강화학습 등)이 필요해질 때만 추가. Isaac Sim은 RTX가 없어 사용 불가.
+- **쌓기 안정성은 플래너에서 계산식으로 검사**한다 (받침 면적 비율, 무게 순서, 무게중심). 시뮬레이터는 "로봇이 계획대로 집고 놓을 수 있는가"를 검증한다.
+- **LLM/VLM**: 로컬 실행, Qwen 계열 우선. 우분투 PC 단독일 때는 **4B급 멀티모달 모델 하나(4bit)로 LLM·VLM 겸용** (그래픽 메모리 6GB 예산). 맥이 있으면 VLM을 맥(MLX)으로 분리.
 - **DB**: PostgreSQL + pgvector로 시작, Neo4j(그래프)는 필요해지면 추가.
 
 ## 설계 원칙
@@ -29,8 +33,9 @@ Vision AI + VLM + LLM + 최적화 솔버 + ROS 2 + 시뮬레이션.
 2. **VLM은 이벤트 때만 호출한다** (박스 집을 때, 적재 완료 검증 때). 매 프레임 처리는 경량 검출 모델(YOLO 등)이 담당.
 3. **바코드 → DB 조회가 기본**, VLM은 송장 손상·손글씨·취급표시 같은 예외용.
 4. `core/`의 데이터 모델(Parcel, TruckSpec, LoadPlan)을 먼저 고정하고, 나머지 모듈은 이것만 공유한다.
+5. **시뮬레이터는 교체 가능하게.** 플래너·인식 모듈은 어떤 시뮬레이터를 쓰는지 몰라야 한다 (`sim/` 인터페이스 뒤에 숨김).
 
 ## 작업 방식
-- 라이브러리 API(MuJoCo, ROS 2, OR-Tools, MLX 등)가 최신인지 불확실하면 **context7 MCP**로 확인한다.
-- 모델 선택(Qwen 버전, MLX 변환본 유무)은 **Hugging Face MCP**로 확인한다.
+- 라이브러리 API(Gazebo, ROS 2, MoveIt 2, OR-Tools, MLX 등)가 최신인지 불확실하면 **context7 MCP**로 확인한다.
+- 모델 선택(Qwen 버전, MLX/GGUF 변환본 유무)은 **Hugging Face MCP**로 확인한다.
 - 설명·문서는 한국어로 쓴다.
