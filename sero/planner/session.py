@@ -16,7 +16,9 @@ from sero.core.models import ExceptionEvent, Parcel, Placement, Route, TruckSpec
 from sero.core.rules import LoadingRules
 from sero.data.generator import PileItem
 from sero.planner.blocking import BlockingTracker
+from sero.planner.perception import PileCamera
 from sero.planner.placer import Placer
+from sero.planner.timing import RobotModel, simulate
 
 ROBOT_XY = (1.5, -0.4)  # 더미 기준 로봇 위치 (m) — 더미와 트럭 뒷문 사이
 
@@ -45,6 +47,7 @@ class PlanResult:
     unplaced: list[str]
     est_time_s: float
     counts: dict[str, int] = field(default_factory=dict)
+    timeline: object = None   # sero.planner.timing.Timeline
 
 
 def build_groups(route: Route, same_building: bool) -> list[Group]:
@@ -76,7 +79,11 @@ class LoadingSession:
         self.side = Placer(truck, rules, "side", self.tracker) if rules.side_zone.enabled else None
         self.in_pile = set(pile)              # 아직 더미에 있는 택배
         self.buffer: set[str] = set()         # 옆 바닥에 빼 둔 택배
-        self.known = {i for i, it in pile.items() if it.label_up}
+        self.oracle = rules.search.policy == "oracle"
+        self.known: set[str] = {i for i, it in pile.items() if it.label_up} if self.oracle else set()
+        self.cam = PileCamera(pile, rules.search)
+        self.side_todo: set[str] = set()      # 옆문 구역에 넣을 소형 (발견하는 대로)
+        self.robot = RobotModel.load(rules.robot)
         self.rejected: set[str] = set()
         self.placed: dict[str, Placement] = {}
         self.failed: set[str] = set()         # 놓을 자리를 못 찾은 택배 (창이 움직이면 재시도)
@@ -157,6 +164,72 @@ class LoadingSession:
         self.actions.append(Action("place", pid, f"{region} {g.zone} {p.stop_code}"))
         return c
 
+    # ── 찾기 (카메라로 보이는 것만 안다) ────────────────────
+    def _look(self) -> None:
+        """카메라에 새로 보이는 송장을 기억한다."""
+        if self.r.search.policy in ("camera", "belief"):
+            for pid in self.cam.labels(self.in_pile - self.known, self.in_pile):
+                self.known.add(pid)
+                self._check_foreign(pid)
+
+    def _search_step(self, cands: set[str]) -> bool:
+        """바로 집을 후보가 없을 때 택배 하나를 들어 보거나 치운다. 더 할 일이 없으면 False."""
+        self._look()
+        if any(c in self.known and self.available(c) for c in cands):
+            return True
+        tops = sorted(i for i in self.in_pile if self.available(i))
+        if not tops:
+            return False
+        located = sorted(c for c in cands if c in self.known and c in self.in_pile)
+        unlocated = {i: p for i, p in self.manifest.items() if i not in self.known and i not in self.placed}
+        if not located and not any(c in unlocated for c in cands):
+            return False
+        if self.r.search.policy == "belief":
+            pick = self._most_promising(cands, tops, located, unlocated)
+        elif located:      # 송장은 보이는데 일부가 덮임 → 덮은 것부터 치움
+            pick = min((self._top_cover(c) for c in located), key=self._dist)
+        else:              # 가까운 것부터. 송장을 모르는 것 먼저
+            pick = min(tops, key=lambda i: (i in self.known, self._dist(i)))
+        if pick not in self.known:
+            self._read_label(pick)          # 들어서 확인
+            if pick in cands or pick not in self.in_pile:
+                return True
+        self._relocate(pick)                # 필요한 게 아니면 든 김에 옆으로
+        return True
+
+    def _top_cover(self, pid: str) -> str:
+        """pid를 덮은 것들 중 지금 바로 치울 수 있는 맨 위 택배."""
+        while not self.available(pid):
+            pid = min(self.pile[pid].covered_by & self.in_pile, key=lambda c: (self._n_cover(c), c))
+        return pid
+
+    def _n_cover(self, pid: str) -> int:
+        return len(self.pile[pid].covered_by & self.in_pile)
+
+    def _most_promising(self, cands, tops, located, unlocated) -> str:
+        """들거나 치울 택배마다 '필요한 택배를 얻을 기대 개수 ÷ 드는 수고'를 계산해 가장 큰 것.
+          ① 그 택배 자체가 필요한 것일 확률 (크기·종류 맞춰 보기)
+          ② 치우면 드러날 공간에 필요한 택배가 숨어 있을 기대 개수
+          ③ 이미 본 필요한 택배를 덮고 있으면, 남은 덮개 수만큼 나눈 값
+        """
+        unread = [i for i in tops if i not in self.known]
+        seen = {i: self.cam.p_wanted(i, cands, unlocated) for i in unread}
+        hidden_total = sum(self.cam.hidden_under(i) for i in tops) or 1.0
+        n_hidden = max(0.0, sum(c in unlocated for c in cands) - sum(seen.values()))
+        gain = {i: seen.get(i, 0.0) + n_hidden * self.cam.hidden_under(i) / hidden_total for i in tops}
+        for c in located:
+            gain[self._top_cover(c)] += 1.0 / self._n_cover(c)
+        near = {i: self._dist(i) for i in tops}
+        return max(tops, key=lambda i: (gain[i] / (9.0 + near[i]), i))   # 9초 = 들고 내리는 시간, 1m ≈ 1초
+
+    def _side_opportunity(self) -> None:
+        """집는 로봇이 옆문에 직접 넣을 수 있는 구조(붐형): 소형이 보이면 그때그때 옆문 구역에."""
+        for pid in sorted(self.side_todo):
+            if pid in self.known and self.available(pid):
+                self.side_todo.discard(pid)
+                if not is_small(self.manifest[pid], self.r) or self._place(pid, "side") is None:
+                    self.back_to_rear.add(pid)
+
     # ── 다음 박스 고르기 ──────────────────────────────────
     def _best_fit(self, ranked: list[str], lag: dict[str, int], region: str) -> str:
         """점수 상위 K개를 미리 놓아 보고, 빈자리에 가장 잘 맞는 택배를 고른다.
@@ -183,6 +256,8 @@ class LoadingSession:
         """후보 중 하나를 '집을 수 있는 상태'로 만든 뒤 고른다. 없으면 None."""
         w = self.r.score
         while True:
+            if not self.oracle:
+                self._look()
             ready = sorted(c for c in cands if c in self.known and self.available(c))
             if ready:
                 def score(c: str) -> float:
@@ -195,6 +270,10 @@ class LoadingSession:
                     return s
                 ranked = sorted(ready, key=score, reverse=True)
                 return self._best_fit(ranked, lag, region) if region else ranked[0]
+            if not self.oracle:
+                if not self._search_step(cands):
+                    return None
+                continue
             # 위가 비었지만 송장이 안 보이는 택배 → 들어서 읽어 본다
             unread = sorted(i for i in self.in_pile if i not in self.known and self.available(i))
             if unread:
@@ -211,6 +290,8 @@ class LoadingSession:
     # ── 실행 ─────────────────────────────────────────────
     def run(self) -> PlanResult:
         self._capacity_check()
+        if self.r.search.policy in ("camera", "belief"):
+            self.actions.append(Action("scan", None, "더미를 한 바퀴 돌며 촬영"))
         side_ids = self._side_phase()
         self._rear_phase()
         return self._result(side_ids)
@@ -237,7 +318,7 @@ class LoadingSession:
         sz = self.r.side_zone
         cap = (self.t.side_x1 - self.t.side_x0) * self.t.side_depth * self.t.max_stack_height / 1e6 * sz.fill_factor
         # 송장 데이터의 크기 등급으로 후보 선정 (실제 크기는 집을 때 확인). 먼저 배송하는 것부터.
-        small = sorted((p for p in self.manifest.values() if p.size_class in ("극소", "소") and p.id in self.pile),
+        small = sorted((p for p in self.manifest.values() if p.size_class in ("극소", "소") and (not self.oracle or p.id in self.pile)),
                        key=lambda p: self.group_of_stop[p.stop_code].rank)
         chosen, vol = set(), 0.0
         for p in small:
@@ -248,6 +329,15 @@ class LoadingSession:
             vol += est
         if not chosen:
             return set()
+        if not self.oracle:
+            if self.robot.kind == "pipeline":
+                self.side_todo = chosen          # 뒷문 적재 중에 보이는 대로
+                return chosen
+            # 크레인형은 자리를 옮겨야 하므로, 처음에 바로 보이는 소형만 싣고 나머지는 뒷문으로
+            self._look()
+            chosen = {c for c in chosen if c in self.known and self.available(c)}
+            if not chosen:
+                return set()
         self.actions.append(Action("reposition", None, "옆문 앞으로 이동·고정"))
         lag = {c: 0 for c in chosen}
         todo = set(chosen)
@@ -267,15 +357,23 @@ class LoadingSession:
         pos = {g.rank: i for i, g in enumerate(load_order)}
         remaining: dict[int, set[str]] = {g.rank: set() for g in self.groups}
         for pid, p in self.manifest.items():
-            if pid in self.pile and pid not in self.placed:
+            if (not self.oracle or pid in self.pile) and pid not in self.placed and pid not in self.side_todo:
                 remaining[self.group_of_stop[p.stop_code].rank].add(pid)
         fails: dict[str, int] = {}
         stuck: set[str] = set()      # 두 번 실패 → 이번 적재에서는 포기 (예외로 알림)
         last_ptr = None
+        self.back_to_rear: set[str] = set()
         while True:
+            self._look()
+            self._side_opportunity()
+            for pid in self.back_to_rear:
+                remaining[self.group_of_stop[self.manifest[pid].stop_code].rank].add(pid)
+            self.back_to_rear.clear()
             out = self.failed | stuck
             open_groups = [g for g in load_order if remaining[g.rank] - out]
             if not open_groups:
+                if self.side_todo and self._choose(set(self.side_todo), {c: 0 for c in self.side_todo}):
+                    continue        # 뒷문은 끝. 남은 소형을 찾아 옆문으로
                 break
             ptr = open_groups[0]
             if last_ptr is not None and ptr is not last_ptr:
@@ -289,7 +387,10 @@ class LoadingSession:
             lag = {c: pos[g.rank] - pos[ptr.rank] for g in window for c in remaining[g.rank] - out}
             pid = self._choose(set(lag), lag, "rear")
             if pid is None:
-                break
+                if self.oracle:
+                    break
+                stuck |= set(lag)            # 더미를 다 뒤져도 없음 → 누락으로 알림
+                continue
             rank = self.group_of_stop[self.manifest[pid].stop_code].rank
             if self._place(pid, "rear") is not None:
                 remaining[rank].discard(pid)
@@ -311,8 +412,9 @@ class LoadingSession:
             self.exceptions.append(ExceptionEvent(
                 "request", "no_space", f"택배 {len(stuck)}개 놓을 자리 없음", "옆 바닥 임시 자리",
                 "기사님이 직접 실어 주세요 (규칙상 남은 자리가 없음)", stuck))
-        t = self.r.timing_s
-        counts = {k: sum(a.kind == k for a in self.actions) for k in ("place", "relocate", "read_label", "reject", "reposition")}
-        est = (counts["place"] * t.pick_place + (counts["relocate"] + counts["reject"]) * t.relocate
-               + counts["read_label"] * t.read_label + counts["reposition"] * t.side_reposition)
-        return PlanResult(list(self.placed.values()), self.actions, self.exceptions, self.groups, unplaced, est, counts)
+        counts = {k: sum(a.kind == k for a in self.actions) for k in ("place", "relocate", "read_label", "reject", "reposition", "scan")}
+        res = PlanResult(list(self.placed.values()), self.actions, self.exceptions, self.groups, unplaced, 0.0, counts)
+        # 같은 계획을 로봇 구조별 시간표로 (rules/robots/<robot>.yaml)
+        res.timeline = simulate(res, self.t, self.robot, self.pile)
+        res.est_time_s = res.timeline.total_s
+        return res

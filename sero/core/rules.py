@@ -42,6 +42,26 @@ class RobotReach:
 
 
 @dataclass
+class Access:
+    """로봇이 문 쪽에서 택배를 넣을 수 있는 조건 (rules/robots/<robot>.yaml)."""
+    lane_clear: bool = False             # 넣는 길(택배 폭)에 더 높은 택배가 없어야 함
+    sweep_clear: bool = False            # 통로 ↔ 놓을 자리 사이(수레보다 문 쪽)에 더 높은 택배가 없어야 함
+    corridor_mm: list | None = None      # 붐·수레가 지나가는 바닥 통로 [y0, y1]
+    max_overreach_mm: int = 600          # 통로에 놓인 택배 너머로 내밀 수 있는 길이
+
+
+@dataclass
+class Search:
+    """더미에서 찾는 방법 (sero/planner/perception.py)."""
+    policy: str = "belief"          # oracle / blind / camera / belief
+    manifest_size: str = "class"    # DB에 있는 크기 정보: class(등급) / dims(실측)
+    know_kind: bool = True          # DB에 상자/비닐 구분이 있나
+    label_read_p: float = 0.95
+    size_noise_mm: float = 15
+    kind_error_p: float = 0.03
+
+
+@dataclass
 class Capacity:
     expected_fill: float = 0.5   # 짐칸 부피 대비 실제로 실리는 비율 (시뮬레이션 기준선)
 
@@ -51,14 +71,6 @@ class Lookahead:
     k: int = 6            # 점수 상위 몇 개를 미리 놓아 볼지 (1 = 끔)
     band_mm: int = 600    # 이 깊이 안의 자리끼리는 같은 벽으로 보고 빈틈으로 비교
     lag_mm: int = 30      # 창 안에서 순번이 1 뒤일 때마다 빈틈 mm로 환산한 벌점
-
-
-@dataclass
-class Timing:
-    pick_place: float = 14
-    relocate: float = 9
-    read_label: float = 5
-    side_reposition: float = 40
 
 
 @dataclass
@@ -82,12 +94,25 @@ class LoadingRules:
     lookahead: Lookahead = field(default_factory=Lookahead)
     capacity: Capacity = field(default_factory=Capacity)
     robot_reach: RobotReach = field(default_factory=RobotReach)
-    timing_s: Timing = field(default_factory=Timing)
+    search: Search = field(default_factory=Search)
+    access: Access = field(default_factory=Access)
+    robot: str = "crane"          # rules/robots/<robot>.yaml — 도달 높이·동작 시간
 
     @classmethod
     def load(cls, path: str | Path = DEFAULT_RULES, **overrides) -> "LoadingRules":
         d = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         d.update(overrides)
-        nested = {"side_zone": SideZoneRules, "score": ScoreWeights, "timing_s": Timing, "lookahead": Lookahead, "capacity": Capacity, "robot_reach": RobotReach}
+        # 도달 높이는 로봇 모델 파일에서 가져온다 (직접 덮어쓴 값이 있으면 그것 우선)
+        robot_file = ROOT / "rules" / "robots" / f"{d.get('robot', 'crane')}.yaml"
+        if robot_file.exists():
+            rd = yaml.safe_load(robot_file.read_text(encoding="utf-8"))
+            d.setdefault("access", rd.get("access") or {})
+            if rd.get("use_side_door") is False and "side_zone" not in overrides:
+                d["side_zone"] = {**(d.get("side_zone") or {}), "enabled": False}
+            reach = dict(d.get("robot_reach") or {})
+            if "height_by_depth_mm" not in (overrides.get("robot_reach") or {}):
+                reach["height_by_depth_mm"] = rd["reach_height_by_depth_mm"]
+            d["robot_reach"] = reach
+        nested = {"side_zone": SideZoneRules, "score": ScoreWeights, "lookahead": Lookahead, "capacity": Capacity, "robot_reach": RobotReach, "access": Access, "search": Search}
         kw = {k: (nested[k](**v) if k in nested else v) for k, v in d.items()}
         return cls(**kw)

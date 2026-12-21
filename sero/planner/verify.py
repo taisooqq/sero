@@ -78,6 +78,23 @@ def verify(res: PlanResult, truck: TruckSpec, rules: LoadingRules, parcels: list
             if p.weight_kg > Q.weight_kg * rules.heavy_on_light_factor + rules.heavy_on_light_margin_kg:
                 err(f"{c.parcel_id}: 가벼운 {q.parcel_id} 위에 무거운 택배")
 
+    # 문 쪽에서 넣을 수 있었나 (적재 순서대로 다시 확인)
+    a = rules.access
+    rear = sorted((c for c in pl if c.door == "rear"), key=lambda c: c.load_index)
+    for i, c in enumerate(rear):
+        prior = rear[:i]
+        if a.lane_clear and any(q.x1 > c.x1 + 20 and _ov(q.y, q.y1, c.y, c.y1) and q.y1 - c.y > 10 and c.y1 - q.y > 10
+                                and q.z1 > c.z + 10 and q.x >= c.x1 - 10 for q in prior):
+            err(f"{c.parcel_id}: 넣는 길이 이미 쌓은 택배에 막힘")
+        if a.corridor_mm:
+            front = max((q.x1 for q in prior if _ov(q.y, q.y1, *a.corridor_mm)), default=0)
+            if front - c.x1 > a.max_overreach_mm + 10:
+                err(f"{c.parcel_id}: 붐 통로가 막혀 닿지 않음 ({front - c.x1}mm)")
+            if a.sweep_clear:
+                cart, y0, y1 = max(front, c.x1), min(c.y, a.corridor_mm[0]), max(c.y1, a.corridor_mm[1])
+                if any(q.x1 > cart + 20 and _ov(q.y + 10, q.y1 - 10, y0, y1) and q.z1 > c.z + 10 for q in prior):
+                    err(f"{c.parcel_id}: 배치기가 좌우로 움직이는 길이 막힘")
+
     # 권역 순서 (반드시) · 가림 한도
     for p in pl:
         for q in pl:

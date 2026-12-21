@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>sero 로봇 구조 후보 — AI가 다루기 쉬운 구조</title>
+<style>
+body{margin:0;font-family:system-ui,'Malgun Gothic',sans-serif;overflow:hidden}
+#ui{position:absolute;top:0;left:0;width:330px;height:100vh;overflow:auto;background:#fffffff2;border-right:1px solid #ddd;padding:12px 14px;box-sizing:border-box;font-size:12.5px;z-index:2}
+h1{font-size:16px;margin:0 0 6px} h2{font-size:13px;margin:14px 0 4px}
+p,li{color:#444;line-height:1.55;margin:3px 0} ul{padding-left:18px;margin:4px 0}
+.tabs button{padding:6px 9px;margin:0 4px 4px 0;border:1px solid #bbb;background:#fff;border-radius:5px;cursor:pointer;font-size:12.5px}
+.tabs button.on{background:#1c7ed6;color:#fff;border-color:#1c7ed6}
+.row{display:grid;grid-template-columns:86px 1fr 44px;gap:6px;align-items:center;margin:4px 0}
+.row span{text-align:right;font-variant-numeric:tabular-nums}
+.btn{padding:5px 10px;border:1px solid #1c7ed6;color:#1c7ed6;background:#fff;border-radius:5px;cursor:pointer;margin:4px 4px 0 0}
+table{border-collapse:collapse;width:100%;margin-top:4px} td,th{border-bottom:1px solid #eee;padding:3px 3px;text-align:left;font-weight:normal}
+th{color:#777;font-size:11.5px} .good{color:#2b8a3e;font-weight:600} .bad{color:#c92a2a}
+#desc{min-height:150px}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/controls/OrbitControls.js":"https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js"}}</script>
+</head>
+<body>
+<div id="ui">
+<h1>로봇 구조 후보</h1>
+<p>기준: <b>사람은 조종하기 어렵지만 AI(카메라 + 최적화·학습 제어)는 다루기 쉬운 구조</b>. 큰 관절 모터 대신 <b>트럭 바닥이 무게를 받게</b> 해서 싸고 가볍게.</p>
+<div class="tabs"><button data-c="S" class="on">S 코브라형 뱀 팔</button><button data-c="B">B 컨베이어 붐</button></div>
+<div id="desc"></div>
+<h2>놓을 위치</h2>
+<div class="row"><label>깊이 (앞벽~)</label><input id="dx" type="range" min="0.3" max="2.4" step="0.05" value="0.6"><span id="dxv"></span></div>
+<div class="row"><label>높이 (윗면)</label><input id="dh" type="range" min="0.3" max="1.55" step="0.05" value="1.5"><span id="dhv"></span></div>
+<button class="btn" id="play">▶ 적재 동작 재생</button>
+<h2>적재량 비교 (P0 플래너, 3개 시나리오 합계)</h2>
+<table><tr><th>구조</th><th>안쪽 최대 높이</th><th>40정류지</th><th>60정류지</th></tr>
+<tr><td>A 지금 크레인형</td><td class="bad">0.87m</td><td>89%</td><td class="bad">72%</td></tr>
+<tr><td>B 컨베이어 붐</td><td>1.50m</td><td>96%</td><td>84%</td></tr>
+<tr><td>S 코브라형</td><td class="good">1.55m</td><td>97%</td><td class="good">85%</td></tr></table>
+<p style="margin-top:8px;color:#777">회색 상자 = 이미 쌓은 벽 (안쪽부터). 갈색 = 지금 놓는 택배. 치수는 모두 가정값.</p>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+// ── 좌표: x = 뒷문(0) → 앞벽(L), y = 위, z = 폭 ──
+const L = 2.85, W = 1.6, H = 1.65, FL = 0.78;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xeef1f4);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 100);
+camera.position.set(-3.6, 3.4, 4.6);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0.9, 0.9, 0); controls.update();
+const UIW = 330; camera.setViewOffset(innerWidth + UIW, innerHeight, 0, 0, innerWidth, innerHeight);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(-3, 7, 5); scene.add(sun);
+scene.add(new THREE.GridHelper(16, 32, 0xbbbbbb, 0xdddddd));
+const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.1, ...o });
+const box = (w, h, d, m, x = 0, y = 0, z = 0, parent = scene) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); return b; };
+
+// 트럭
+const truck = new THREE.Group(); scene.add(truck);
+const tEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L, H, W)), new THREE.LineBasicMaterial({ color: 0x444444 }));
+tEdges.position.set(L / 2, FL + H / 2, 0); truck.add(tEdges);
+box(L, 0.04, W, M(0x9aa3ad), L / 2, FL - 0.02, 0, truck);
+box(L, FL - 0.25, W * 0.9, M(0x5c636b, { transparent: true, opacity: 0.3 }), L / 2, 0.25 + (FL - 0.25) / 2, 0, truck);
+box(0.08, 0.12, W, M(0x333333), -0.06, 0.46, 0, truck); // 후부 안전판
+for (const z of [-0.6, 0.6]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.2, 24), M(0x222222)); w.rotation.x = Math.PI / 2; w.position.set(0.9, 0.33, z * 1.1); truck.add(w); }
+
+// 이미 쌓은 벽 (깊이 dx보다 안쪽)
+const wall = new THREE.Group(); scene.add(wall);
+function buildWall(face) {
+  wall.clear();
+  const g = M(0xc9ccd1), rnd = mulberry(7);
+  for (let x = L; x > face + 0.05;) {
+    const dx = Math.min(0.25 + rnd() * 0.25, x - face);
+    for (let z = -W / 2; z < W / 2 - 0.05;) {
+      const dz = Math.min(0.25 + rnd() * 0.3, W / 2 - z);
+      let y = FL; const top = FL + 1.0 + rnd() * 0.5;
+      while (y < top - 0.1) { const dy = Math.min(0.18 + rnd() * 0.25, top - y); const b = box(dx - 0.01, dy - 0.01, dz - 0.01, g, x - dx / 2, y + dy / 2, z + dz / 2, wall); y += dy; }
+      z += dz;
+    }
+    x -= dx;
+  }
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// 공통: 벨트 판 (그리퍼)
+function beltTray(parent) {
+  const g = new THREE.Group(); parent.add(g);
+  box(0.42, 0.035, 0.36, M(0x2f3640), 0.21, 0, 0, g);
+  for (let i = 0; i < 6; i++) box(0.012, 0.038, 0.34, M(0x868e96), 0.04 + i * 0.07, 0.001, 0, g);
+  box(0.03, 0.12, 0.36, M(0x495057), 0.0, 0.06, 0, g); // 뒤 받침
+  return g;
+}
+const parcel = box(0.34, 0.26, 0.3, M(0xa0662f)); parcel.visible = false;  // 택배 (골판지색)
+
+// ── S: 코브라형 뱀 팔 ───────────────────────────────
+const S = new THREE.Group(); scene.add(S);
+const SEG = 18, SL = 0.22;                    // 마디 18개 × 22cm = 3.96m
+const sBase = new THREE.Group(); S.add(sBase); sBase.position.set(-1.15, 0, 0);
+box(1.2, 0.32, 0.62, M(0xe8590c), 0, 0.26, 0, sBase);                      // 몸체 (마디를 감아 넣는 통)
+box(0.9, 0.12, 0.5, M(0x343a40), 0.05, 0.47, 0, sBase);
+for (const [x, z] of [[-0.45, 0.3], [0.45, 0.3], [-0.45, -0.3], [0.45, -0.3]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20), M(0x222222)); w.rotation.x = Math.PI / 2; w.position.set(x, 0.1, z); sBase.add(w); }
+box(0.5, 0.06, 0.5, M(0x868e96), 0.75, 0.05, 0, sBase);                   // 차 밑으로 들어가는 납작한 코
+const lift = box(0.12, 1, 0.3, M(0x868e96), 0.55, 0.5, 0, sBase);          // 리프트 (마디 입구 높이 조절)
+const segs = [];
+for (let i = 0; i < SEG; i++) {
+  const s = new THREE.Group(); S.add(s);
+  box(SL * 0.92, 0.09, 0.2, M(i % 2 ? 0xf59f00 : 0xfab005), SL / 2, 0, 0, s);
+  const w = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 12), M(0x222222)); w.rotation.x = Math.PI / 2; w.position.set(SL / 2, -0.05, 0); s.add(w);
+  segs.push(s);
+}
+const sTray = beltTray(S);
+
+// 경로: 몸체 안(뒤쪽) → 입구 → 트럭 바닥을 따라 → 벽 앞에서 위로 → 끝은 수평
+function cobraPath(face, top) {
+  const pts = [];
+  const y0 = FL + 0.06, entryX = -0.55;
+  const hold = top - 0.26 - 0.02;            // 판 높이 = 택배 윗면 - 택배 높이
+  const neckX = face - 0.42 - 0.12;
+  const line = (a, b, n = 20) => { for (let i = 0; i <= n; i++) pts.push(a.clone().lerp(b, i / n)); };
+  line(new THREE.Vector3(-2.4, y0, 0), new THREE.Vector3(entryX, y0, 0), 30);
+  line(new THREE.Vector3(entryX, y0, 0), new THREE.Vector3(Math.max(entryX + 0.1, neckX - 0.15), y0, 0), 40);
+  // 휘어 올라감 (1/4 원) → 수직 → 끝을 앞으로 눕힘
+  const r = 0.15, cx = neckX - 0.15, cy = y0 + r;
+  for (let i = 1; i <= 12; i++) { const a = -Math.PI / 2 + (i / 12) * Math.PI / 2; pts.push(new THREE.Vector3(cx + r * Math.cos(a), cy + r * Math.sin(a), 0)); }
+  const vTop = Math.max(cy, hold - r);
+  line(new THREE.Vector3(neckX, cy, 0), new THREE.Vector3(neckX, vTop, 0), 20);
+  for (let i = 1; i <= 12; i++) { const a = Math.PI - (i / 12) * Math.PI / 2; pts.push(new THREE.Vector3(neckX + r + r * Math.cos(a), vTop + r * Math.sin(a), 0)); }
+  pts.push(new THREE.Vector3(neckX + r + 0.05, vTop + r, 0));
+  return new THREE.CatmullRomCurve3(pts, false, "centripetal", 0.1);
+}
+let sCurve, sLen;
+function placeCobra(prog, carry) {   // prog: 끝이 경로를 따라 얼마나 나왔나 (0~1)
+  const tip = sLen * prog, need = SEG * SL;
+  let prev = null;
+  for (let i = SEG - 1; i >= 0; i--) {
+    const sEnd = tip - (SEG - 1 - i) * SL, sStart = sEnd - SL;
+    const pA = sCurve.getPointAt(Math.max(0, sStart) / sLen), pB = sCurve.getPointAt(Math.max(0, Math.min(sLen, sEnd)) / sLen);
+    const g = segs[i]; g.position.copy(pA);
+    g.rotation.set(0, 0, Math.atan2(pB.y - pA.y, pB.x - pA.x));
+    g.visible = pA.x > -0.9; // 몸체 안은 숨김
+  }
+  const end = sCurve.getPointAt(Math.min(1, tip / sLen)), back = sCurve.getPointAt(Math.max(0, tip - 0.05) / sLen);
+  sTray.position.copy(end); sTray.rotation.set(0, 0, Math.atan2(end.y - back.y, end.x - back.x));
+  if (carry) { parcel.visible = true; parcel.position.set(end.x + 0.2, end.y + 0.15, 0); parcel.rotation.copy(sTray.rotation); }
+}
+
+// ── B: 컨베이어 붐 ─────────────────────────────────
+const B = new THREE.Group(); scene.add(B);
+const bBase = new THREE.Group(); B.add(bBase); bBase.position.set(-1.3, 0, 0);
+box(1.3, 0.35, 0.7, M(0x1c7ed6), 0, 0.27, 0, bBase);
+for (const [x, z] of [[-0.5, 0.33], [0.5, 0.33], [-0.5, -0.33], [0.5, -0.33]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20), M(0x222222)); w.rotation.x = Math.PI / 2; w.position.set(x, 0.1, z); bBase.add(w); }
+box(0.45, 0.06, 0.55, M(0x868e96), 0.85, 0.05, 0, bBase);
+box(0.15, FL + 0.05 - 0.45, 0.5, M(0x868e96), 0.55, 0.45 + (FL + 0.05 - 0.45) / 2, 0, bBase);
+const boomSecs = [0, 1, 2].map(i => box(1.25, 0.1 - i * 0.015, 0.46 - i * 0.04, M([0x343a40, 0x495057, 0x5c636b][i]), 0, FL + 0.11, 0, B));
+const beltStripes = new THREE.Group(); B.add(beltStripes);
+const cart = new THREE.Group(); B.add(cart);
+box(0.3, 0.08, 0.5, M(0x343a40), 0, FL + 0.08, 0, cart);
+for (const z of [-0.22, 0.22]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 16), M(0x222222)); w.rotation.x = Math.PI / 2; w.position.set(0, FL + 0.05, z); cart.add(w); }
+const mast = box(0.06, 1.55, 0.06, M(0x868e96), -0.05, FL + 0.12 + 0.775, 0.2, cart);
+box(0.06, 1.55, 0.06, M(0x868e96), -0.05, FL + 0.12 + 0.775, -0.2, cart);
+const bTrayHolder = new THREE.Group(); cart.add(bTrayHolder);
+const bTray = beltTray(bTrayHolder);
+const carrier = box(0.3, 0.2, 0.28, M(0xa0662f)); carrier.visible = false;
+
+function placeBoom(ext, trayH, beltPos, carry) {
+  // ext: 붐 끝 x 위치, trayH: 판 높이, beltPos: 붐 위 택배 위치(0~1)
+  const x0 = -0.75;
+  boomSecs.forEach((s, i) => { const span = (ext - x0); s.position.x = x0 + 0.62 + (span - 1.25) * (i / 2); });
+  cart.position.x = ext + 0.15;
+  bTrayHolder.position.set(-0.02, trayH, 0);
+  carrier.visible = beltPos >= 0 && beltPos < 1;
+  if (carrier.visible) carrier.position.set(x0 + (ext - x0) * beltPos, FL + 0.27, 0);
+  if (carry) { parcel.visible = true; parcel.position.set(cart.position.x + 0.2, trayH + 0.15, 0); parcel.rotation.set(0, 0, 0); }
+}
+
+// ── 설명 ──
+const DESC = {
+  S: `<h2>S. 코브라형 뱀 팔</h2>
+<ul><li>짧은 마디 18개가 줄줄이 이어진 팔. 몸체 통에서 풀려 나와 <b>트럭 바닥을 바퀴로 굴러</b> 들어가고, 쌓던 벽 앞에서 <b>코브라처럼 고개를 들어</b> 벨트 판으로 택배를 밀어 넣어요.</li>
+<li><b>무게는 트럭 바닥이 받아요</b> → 큰 관절 모터가 필요 없어요. 세운 목 부분은 수직이라 힘이 적게 들어요.</li>
+<li><b>사람은 18개 관절을 조종 못 하지만</b>, 컴퓨터는 "경로를 그리고 마디가 따라가게"(앞 마디를 뒤 마디가 따라감) 하면 돼요. 카메라로 보며 위치를 보정하니 마디가 좀 헐거워도 괜찮아요 → 싼 부품.</li>
+<li>안쪽부터 쌓으니 문 쪽 바닥은 비어 있어 지나갈 길이 항상 있어요.</li>
+<li class="bad">택배마다 3m를 오가야 해서 왕복 시간, 마디 수만큼 늘어나는 고장 가능성.</li></ul>`,
+  B: `<h2>B. 컨베이어 붐</h2>
+<ul><li>"붐" = 길게 뻗는 팔대. 여러 단이 겹쳐 있다가 <b>망원경처럼 늘어나서</b> 트럭 바닥 위로 들어가요. 위에 <b>벨트(컨베이어)</b>가 깔려 있어서 택배가 붐을 타고 안쪽 끝까지 실려 가요.</li>
+<li>붐 끝에는 <b>바닥을 짚는 작은 수레 + 세로 기둥 + 벨트 판</b>이 있어요. 판이 원하는 높이로 올라가 택배를 밀어 넣어요.</li>
+<li>바깥 로봇이 더미에서 택배를 붐에 올리는 동안 끝에서는 앞 택배를 놓아요 → <b>집기·놓기 동시 진행</b>이라 빨라요.</li>
+<li>움직임이 직선(늘이기·올리기·옆으로)이라 제어가 가장 단순하고 부품이 싸요. 실제 물류센터의 "텔레스코픽 컨베이어"와 같은 원리예요.</li>
+<li class="bad">붐 폭만큼 바닥 통로가 필요하고, 옆으로 놓으려면 끝 수레가 좌우로도 움직여야 해요.</li></ul>`,
+};
+
+// ── 애니메이션 ──
+let cur = "S", anim = null;
+const dxIn = document.getElementById("dx"), dhIn = document.getElementById("dh");
+function face() { return L - (+dxIn.value) - 0.0; }         // 지금 쌓는 벽 앞면 x (뒷문 기준)
+function refresh() {
+  document.getElementById("dxv").textContent = (+dxIn.value).toFixed(2);
+  document.getElementById("dhv").textContent = (+dhIn.value).toFixed(2);
+  S.visible = cur === "S"; B.visible = cur === "B";
+  document.getElementById("desc").innerHTML = DESC[cur];
+  buildWall(face());
+  parcel.visible = false; carrier.visible = false;
+  if (cur === "S") { sCurve = cobraPath(face(), FL + (+dhIn.value)); sLen = sCurve.getLength(); placeCobra(1, false); }
+  else placeBoom(face() - 0.45, FL + (+dhIn.value) - 0.28, -1, false);
+  anim = null;
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b)); cur = b.dataset.c; refresh();
+});
+dxIn.oninput = refresh; dhIn.oninput = refresh;
+document.getElementById("play").onclick = () => { refresh(); anim = { t: 0 }; };
+
+const ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+function step(dt) {
+  if (!anim) return;
+  anim.t += dt;
+  const t = anim.t;
+  if (cur === "S") {
+    // 0~3초 뻗기(택배 들고) → 3~4 밀어 넣기 → 4~7 돌아오기
+    if (t < 3) { placeCobra(0.35 + 0.65 * ease(t / 3), true); }
+    else if (t < 4) { placeCobra(1, false); parcel.visible = true; const e = sTray.position; parcel.position.set(e.x + 0.2 + 0.25 * ease(t - 3), e.y + 0.15, 0); parcel.rotation.set(0, 0, 0); }
+    else if (t < 7) { placeCobra(1 - 0.65 * ease((t - 4) / 3), false); }
+    else anim = null;
+  } else {
+    const ext = face() - 0.45, th = FL + (+dhIn.value) - 0.28;
+    // 0~2 붐 늘이기, 1~3 택배가 벨트 타고 이동, 3~4 판 올리기, 4~5 밀어 넣기, 5~6 판 내리기
+    const e = -0.6 + (ext + 0.6) * ease(Math.min(1, t / 2));
+    if (t < 3) placeBoom(e, FL + 0.2, Math.max(-1, (t - 1) / 2), false);
+    else if (t < 4) placeBoom(ext, FL + 0.2 + (th - FL - 0.2) * ease(t - 3), 2, true);
+    else if (t < 5) { placeBoom(ext, th, 2, false); parcel.visible = true; parcel.position.set(cart.position.x + 0.2 + 0.25 * ease(t - 4), th + 0.15, 0); }
+    else if (t < 6) placeBoom(ext, th + (FL + 0.2 - th) * ease(t - 5), 2, false);
+    else anim = null;
+  }
+}
+
+refresh();
+addEventListener("resize", () => {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight;
+  camera.setViewOffset(innerWidth + UIW, innerHeight, 0, 0, innerWidth, innerHeight); camera.updateProjectionMatrix();
+});
+let last = performance.now();
+renderer.setAnimationLoop(now => { step(Math.min(0.05, (now - last) / 1000)); last = now; renderer.render(scene, camera); });
+window.__sero = { refresh, set: c => { cur = c; refresh(); }, play: () => { refresh(); anim = { t: 0 }; } };
+</script>
+</body></html>

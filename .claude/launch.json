@@ -28,6 +28,20 @@
         "robot/description"
       ],
       "port": 8766
+    },
+    {
+      "name": "robot-concepts",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "http.server",
+        "8767",
+        "--directory",
+        "robot/concepts"
+      ],
+      "port": 8767
     }
   ]
 }

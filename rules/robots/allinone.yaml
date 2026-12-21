@@ -1,0 +1,37 @@
+# 로봇 모델: 일체형 (한 대) = 타워팔(뒤쪽, 더미에서 집기) + 벨트 붐 + 끝 배치기(앞쪽, 짐칸에 놓기)
+#   몸체는 트럭 뒤에 고정. 뒤에서 집는 동안 앞에서 놓는다. 값은 모두 가정값.
+name: allinone
+kind: integrated
+reach_height_by_depth_mm: [[0, 1500], [2750, 1500]]
+use_side_door: false        # 뒷문에만 서 있으므로 옆문 구역을 따로 비우지 않고 뒷문에서 전부 싣는다
+access:
+  lane_clear: true
+  sweep_clear: true
+  corridor_mm: [450, 1150]
+  max_overreach_mm: 600
+jib:                        # 타워팔: 수평으로 돌고(slew), 운반차가 앞뒤로(trolley), 집는 머리가 위아래로(hoist)
+  mast: [-2.0, 0.65]        # 기둥 위치 (뒷문 기준 X, 가운데 기준 Z, m)
+  reach_m: 4.2
+  reach_min_m: 0.45
+  slew_rad_s: 0.6           # 도는 속도
+  tip_mps: 1.5              # 사람 근처라 팔 끝 속도를 제한
+  trolley_mps: 1.0
+  hoist_mps: 0.6
+  settle_s: 0.4             # 흔들림 가라앉기
+  grab_s: 1.5               # 흡착 + 살짝 들기
+  hook_s: 0.7               # 밑 받침발 넣기
+  release_s: 0.8
+  inspect_s: 2.0            # 송장이 안 보일 때 매단 채 돌려 보기
+  scan_s: 12                # 시작할 때 팔을 한 번 돌리며 더미 촬영
+belt:
+  entry_x: -1.95            # 타워팔이 택배를 올려놓는 벨트 위치
+  speed_mps: 0.8
+  capacity: 2               # 몸체 위 벨트에서 기다릴 수 있는 택배 수
+placer:                     # boom.yaml과 같은 끝 배치기
+  receive_s: 1.5
+  lift_mps: 0.5
+  lateral_mps: 0.5
+  cart_mps: 0.4
+  extend_mps: 0.4
+  unload_mps: 0.4
+  settle_s: 0.3

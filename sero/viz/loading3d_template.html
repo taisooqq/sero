@@ -1,0 +1,81 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>sero 적재 로봇 3D</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font:14px/1.5 system-ui,"Malgun Gothic",sans-serif;color:#212529;background:#e9edf1}
+#v{position:absolute;inset:0}.p{position:absolute;background:#fffffff0;border-radius:8px;padding:10px 14px}
+#top{left:12px;top:12px;max-width:250px}#top h1{font-size:16px;margin:0 0 4px}#ph{margin:6px 0 0;padding:0;list-style:none}#ph li{display:flex;justify-content:space-between;padding:0 6px;border-radius:4px}#ph li.on{background:#212529;color:#fff}
+#bot{left:12px;right:12px;bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}#t{flex:1;min-width:140px}
+button,select{font:inherit;padding:4px 10px;border:1px solid #adb5bd;border-radius:6px;background:#fff;cursor:pointer}
+.k{display:inline-block;width:11px;height:11px;border-radius:2px;margin:0 4px 0 8px}
+</style><script type="importmap">/*IMPORTMAP*/</script></head><body>
+<div id="v"></div>
+<div id="top" class="p"><h1 id="ti">적재 로봇: 붐 + 끝 배치기</h1><div id="jb"></div><div id="now"></div><ul id="ph"></ul>
+<div style="margin-top:6px"><i class="k" style="background:#3b5bdb;margin-left:0"></i>D 안쪽<i class="k" style="background:#2f9e44"></i>C<i class="k" style="background:#f08c00"></i>B<i class="k" style="background:#e03131"></i>A 문 쪽</div></div>
+<div id="bot" class="p"><button id="play">재생</button><select id="sp" aria-label="재생 속도"><option value="1">실제 속도</option><option value="4" selected>4배</option><option value="20">20배</option><option value="60">60배</option></select>
+<button id="prev">이전 택배</button><button id="next">다음 택배</button><input id="t" type="range" min="0" step="0.05" value="0" aria-label="시간"><span id="ck"></span>
+<button data-c="all">전체</button><button data-c="pile" id="pb">더미 쪽</button><button data-c="in">짐칸 안</button><button data-c="side">옆</button><button data-c="top">위</button></div>
+<script type="module">
+import * as T from "three";import{OrbitControls}from"three/addons/controls/OrbitControls.js";
+const D=/*DATA*/,$=i=>document.getElementById(i),F=.78,COL={A:0xe03131,B:0xf08c00,C:0x2f9e44,D:0x3b5bdb};
+const el=$("v"),R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(2,devicePixelRatio));el.append(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0xe9edf1);const cam=new T.PerspectiveCamera(45,1,.05,60),O=new OrbitControls(cam,R.domElement);
+S.add(new T.HemisphereLight(0xffffff,0x8d99a6,2.2));const sun=new T.DirectionalLight(0xffffff,1.6);sun.position.set(-3,6,4);S.add(sun);
+const M=(c,o)=>new T.MeshStandardMaterial({color:c,roughness:.75,...o}),steel=M(0x6c757d),dark=M(0x343a40),belt=M(0x212529),org=M(0xf76707),glass=M(0x9fb3c8,{transparent:true,opacity:.13,depthWrite:false,side:T.DoubleSide});
+const B=(x,y,z,m,p=S)=>{const o=new T.Mesh(new T.BoxGeometry(x,y,z),m);p.add(o);return o},at=(o,x,y,z)=>(o.position.set(x,y,z),o);
+const cyl=(r,w,m,p=S)=>{const o=new T.Mesh(new T.CylinderGeometry(r,r,w,20),m);o.rotation.x=Math.PI/2;p.add(o);return o};
+// 바닥·트럭
+const gr=new T.Mesh(new T.PlaneGeometry(30,20),M(0xced4da));gr.rotation.x=-Math.PI/2;S.add(gr);
+at(B(D.L,.08,D.W,M(0xadb5bd)),D.L/2,F-.04,0);at(B(D.L,D.H,.02,glass),D.L/2,F+D.H/2,-D.W/2-.01);at(B(.02,D.H,D.W,glass),D.L+.01,F+D.H/2,0);at(B(D.L,.02,D.W,glass),D.L/2,F+D.H,0);
+{const a=D.L-D.side[1],b=D.L-D.side[0];if(a>.02)at(B(a,D.H,.02,glass),a/2,F+D.H/2,D.W/2+.01);}
+const e=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(D.L,D.H,D.W)),new T.LineBasicMaterial({color:0x495057}));at(e,D.L/2,F+D.H/2,0);S.add(e);
+at(B(1.5,1.5,1.5,M(0x74899e)),D.L+.95,1.15,0);for(const x of[.55,D.L+1])for(const z of[-.65,.65])at(cyl(.3,.2,dark),x,.3,z);
+// 타워팔 (일체형)
+const J=D.jib,jib=new T.Group();let beamIn,trol,hst=[],head,hooks=[];
+if(J){$("ti").textContent="일체형 로봇: 뒤에서 집고 앞에서 싣기";S.add(jib);jib.position.set(J.mast[0],0,J.mast[1]);const mt=new T.Mesh(new T.CylinderGeometry(.085,.1,2,24),steel);mt.position.set(J.mast[0],1.45,J.mast[1]);S.add(mt);
+ at(B(.3,.16,.3,org,jib),0,2.5,0);at(B(2.3,.1,.13,org,jib),-1.15,2.5,0);at(B(.4,.2,.3,dark,jib),.4,2.5,0);beamIn=B(2.3,.07,.09,steel,jib);at(B(.08,.06,.1,M(0x1971c2),jib),-1.2,2.42,0);
+ trol=new T.Group();jib.add(trol);at(B(.22,.1,.22,dark,trol),0,2.4,0);for(let i=0;i<3;i++)hst.push(B(.1-i*.022,.75,.1-i*.022,i%2?org:steel,trol));
+ head=new T.Group();trol.add(head);at(B(.3,.05,.24,org,head),0,.075,0);for(const x of[-.1,0,.1])for(const z of[-.07,.07]){const c=new T.Mesh(new T.CylinderGeometry(.022,.034,.05,12),dark);c.position.set(x,.025,z);head.add(c)}
+ for(const z of[-1,1]){const k=new T.Group();at(B(.16,1,.012,steel,k),0,-.5,0).name="leg";at(B(.16,.012,.14,steel,k),0,-1,-z*.07).name="toe";head.add(k);hooks.push([k,z])}}
+// 로봇 몸체 (트럭 뒤 고정)
+const BX=-2.3,BL=1.9,HY=F+D.home;at(B(BL,.42,.8,org),BX+BL/2,.42,0);at(B(BL,.1,.7,steel),BX+BL/2,HY-.14,0);for(const x of[BX+.25,BX+BL-.25]){at(B(.08,HY-.65,.6,steel),x,(HY+.4)/2-.06,0);for(const z of[-1,1]){at(cyl(.12,.08,dark),x,.12,z*.36);at(B(.07,.06,.45,steel),x,.33,z*.6);at(B(.06,.3,.06,steel),x,.17,z*.8);at(B(.2,.03,.2,dark),x,.015,z*.8)}}
+at(B(BL,.05,.8,steel),BX+BL/2,F-.03,0);at(B(.5,.025,.75,dark),-.2,F-.005,0);   // 수레가 올라타는 윗판 + 트럭에 걸치는 다리판
+// 늘어나는 붐 4단
+const N=4,SEC=1.35,sec=[];for(let i=0;i<N;i++){const g=new T.Group();S.add(g);const w=.64-i*.04;for(const z of[-1,1])at(B(SEC,.07,.025,i%2?org:steel,g),0,-.06,z*w/2);at(B(SEC,.03,w-.04,belt,g),0,-.02-i*.004,0);sec.push(g)}
+// 끝 수레 + 기둥 + 좌우 슬라이드 + 벨트 판
+const cart=new T.Group();S.add(cart);at(B(.3,.05,.6,org,cart),-.1,F+.05,0);for(const x of[-.2,.02])for(const z of[-1,1])at(cyl(.035,.04,dark,cart),x,F+.035,z*.3);
+const MH=D.H-.1;for(const z of[-1,1])at(B(.05,MH,.04,steel,cart),0,F+MH/2+.04,z*.33);at(B(.05,.04,.7,steel,cart),0,F+MH+.03,0);
+const lift=new T.Group();cart.add(lift);at(B(.06,.05,.74,org,lift),.03,-.045,0);
+const slide=B(.04,.03,1,steel,lift),tray=new T.Group();lift.add(tray);at(B(D.tray,.025,.36,belt,tray),D.tray/2,-.0125,0);for(const z of[-1,1])at(B(D.tray,.03,.015,org,tray),D.tray/2,-.015,z*.187);const rail=B(1,.015,.3,steel,lift);
+const camBox=at(B(.07,.05,.09,M(0x1971c2),cart),.06,F+MH,0);
+// 택배
+const mesh={};for(const i of Object.values(D.items)){const m=new T.Mesh(new T.BoxGeometry(...i.size.map(v=>Math.max(.01,v-.006))),M(COL[i.zone],i.door==="side"?{transparent:true,opacity:.35}:{}));m.add(new T.LineSegments(new T.EdgesGeometry(m.geometry),new T.LineBasicMaterial({color:i.kind==="poly"?0xffffff:0x343a40})));m.name=i.id;S.add(m);mesh[i.id]=m;if(i.door==="side")m.position.set(i.end[0],F+i.end[1],i.end[2])}
+const GREY=new T.Color(0xadb5bd),PI={};if(J)for(const p of J.pile){PI[p.id]=p;if(mesh[p.id])S.remove(mesh[p.id]);const m=new T.Mesh(new T.BoxGeometry(...p.size.map(v=>Math.max(.01,v-.006))),M(COL[p.zone]||0x212529));m.userData.c=m.material.color.clone();m.add(new T.LineSegments(new T.EdgesGeometry(m.geometry),new T.LineBasicMaterial({color:p.kind==="poly"?0xffffff:0x343a40})));S.add(m);mesh[p.id]=m}
+const Q=D.order,names=Q.length?Q[0].ph.map(p=>p[0]):[];$("ph").innerHTML=names.map(n=>`<li><span>${n}</span><span></span></li>`).join("");
+if(!J)$("pb").remove();let t=0,run=false,last=0;$("t").max=D.total;const ease=u=>u*u*(3-2*u),mix=(a,b,u)=>a+(b-a)*u;
+function state(){if(Q.length&&J){let i=Q.findIndex(q=>t<q.t1);if(i>=0&&t<Q[i].t0){const p=i?Q[i-1].ph.at(-1):["",0,0,D.home,0,0];return{i,k:-1,u:0,cart:p[2],y:p[3],z:p[4],ext:p[5]}}}let i=Q.findIndex(q=>t<q.t1);if(i<0)i=Q.length-1;const q=Q[i];let k=q.ph.findIndex(p=>t<p[1]);if(k<0)k=q.ph.length-1;
+ const a=k?q.ph[k-1]:(i?Q[i-1].ph.at(-1):["",0,0,D.home,0,0]),b=q.ph[k],ta=k?a[1]:q.t0,u=ease(Math.min(1,Math.max(0,(t-ta)/((b[1]-ta)||1))));return{i,k,u,cart:mix(a[2],b[2],u),y:mix(a[3],b[3],u),z:mix(a[4],b[4],u),ext:mix(a[5],b[5],u)}}
+function jibDraw(){let i=J.keys.findIndex(k=>k[0]>t);if(i<0)i=J.keys.length;const a=J.keys[Math.max(0,i-1)],b=J.keys[Math.min(i,J.keys.length-1)],u=ease(Math.min(1,(t-a[0])/((b[0]-a[0])||1))),th=mix(a[1],b[1],u),r=mix(a[2],b[2],u),y=mix(a[3],b[3],u),hold=a[4];
+ jib.rotation.y=th;trol.position.x=-r;beamIn.position.set(-Math.max(1.15,r-.95),2.5,0);const top=2.38,n=3,len=top-y-.1;hst.forEach((h,k)=>h.position.y=Math.max(y+.1+.375,mix(top-.375,y+.1+.375,k/(n-1))));head.position.y=y;head.rotation.y=-th;
+ const p=hold&&PI[hold];hooks.forEach(([g,z])=>{g.visible=!!p;if(p){g.position.set(0,.05,z*(p.size[2]/2+.012));g.children[0].scale.y=p.size[1]+.05;g.children[0].position.y=-(p.size[1]+.05)/2;g.children[1].position.y=-(p.size[1]+.05)}});
+ const x=J.mast[0]-r*Math.cos(th),z=J.mast[1]+r*Math.sin(th);
+ for(const q of J.pile){const m=mesh[q.id];m.material.color.copy(t>=q.known?m.userData.c:GREY);if(q.drop!==null&&t>=q.drop)continue;m.visible=true;m.rotation.y=0;let P=q.at;for(const g of q.segs){if(t>=g[1])P=g.slice(2);else if(t>=g[0]){P=[x,y-q.size[1],z];break}else break}m.position.set(P[0],P[1]+q.size[1]/2,P[2])}
+ const e=J.ev.find(e=>t>=e[0]&&t<e[1]);$("jb").innerHTML="<b>뒤: 집기</b> "+(e?e[2]+(e[3]?" · "+e[3]:""):"끝")+"<br><b>앞: 싣기</b> "+(()=>{const s=state();return t>=D.total?"끝":s.k<0?"택배 기다림":Q[s.i].ph[s.k][0]+" · "+Q[s.i].id})()}
+function draw(){if(J)jibDraw();const s=state(),done=t>=D.total;
+ cart.position.x=s.cart;lift.position.y=F+s.y;tray.position.set(.06+s.ext-.06,0,s.z);slide.scale.z=Math.max(.05,Math.abs(s.z)+.36);slide.position.set(.06,-.05,s.z/2);const el2=Math.max(.02,Math.abs(s.ext));rail.scale.x=el2;rail.position.set(Math.min(0,s.ext)+el2/2,-.035,s.z);rail.visible=Math.abs(s.ext)>.02;
+ const x0=BX+SEC/2+.1,x1=s.cart-.12-SEC/2;sec.forEach((g,n)=>g.position.set(mix(x0,Math.max(x0,x1),n/(N-1)),HY,0));
+ let prev=1e9;Q.forEach((q,n)=>{const m=mesh[q.id],it=D.items[q.id],[dx,dy]=it.size;const pl=J&&PI[q.id];if(pl){if(t<pl.drop)return;m.rotation.y=pl.turn?Math.PI/2:0}m.visible=true;
+  if(pl&&(n>s.i||s.k<0)&&n>=s.i&&!done){const tip=s.cart-.15,u=Math.min(1,(t-pl.drop)/Math.max(.1,pl.arrive-pl.drop)),x=Math.min(prev-dx/2-.03,tip-dx/2,mix(J.entry,Math.max(J.entry,tip-dx/2),u));prev=x-dx/2;m.position.set(x,HY+dy/2,0);return}
+  if(n<s.i||done||(n===s.i&&s.k>=5))m.position.set(it.end[0],F+it.end[1],it.end[2]);
+  else if(n===s.i){const front=s.cart+D.tray+s.ext;if(s.k===0)m.position.set(mix(s.cart-.15-dx/2,front-dx/2,s.u),F+s.y+dy/2,0);else if(s.k===4)m.position.set(it.end[0],F+it.end[1]+D.hover*(1-Math.min(1,s.u*1.6)),it.end[2]);else m.position.set(front-dx/2,F+s.y+dy/2,s.z)}
+  else if(n<=s.i+3){const gap=(s.cart-.15)-(BX+.3),u=s.k?Math.min(1,(t-Q[s.i].ph[0][1])/3):0;const p=n-s.i-u;m.position.set(Math.max(BX+.3,s.cart-.15-dx/2-p*Math.max(.62,gap/3)),HY+dy/2,0);m.visible=m.position.x>BX+.31||n===s.i+3}
+  else m.visible=false});
+ const q=Q[s.i],it=D.items[q.id];$("now").innerHTML=(s.k<0?"다음: ":"")+`<b>${done?Q.length:s.i}</b> / ${Q.length}개 적재<br>${q.id} · ${it.stop} · ${it.kg}kg · ${it.kind==="poly"?"비닐":"상자"}<br>이번 택배 ${(q.t1-q.t0).toFixed(1)}초`;
+ [...$("ph").children].forEach((li,n)=>{li.className=n===s.k&&!done?"on":"";li.lastChild.textContent=(q.ph[n][1]-(n?q.ph[n-1][1]:q.t0)).toFixed(1)+"초"});
+ const f=v=>`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,"0")}`;$("ck").textContent=f(t)+" / "+f(D.total);$("t").value=t}
+const V={all:J?[[-5.6,4.6,6],[-1.3,.8,0]]:[[-3.6,3,4.3],[.4,1.1,0]],pile:[[-6.6,3.4,-2.6],[-2.6,.8,.2]],in:[[-1.5,3.1,.0],[1.7,1.1,0]],side:J?[[-1.4,2.2,8],[-1.4,1.1,0]]:[[1,1.8,5.2],[.8,1.2,0]],top:J?[[-1.6,9,.01],[-1.6,0,0]]:[[.6,6.2,.01],[.6,0,0]]};
+function view(n){cam.position.set(...V[n][0]);O.target.set(...V[n][1]);O.update()}document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>view(b.dataset.c));
+$("play").onclick=()=>{if(t>=D.total)t=0;run=!run;$("play").textContent=run?"멈춤":"재생"};$("t").oninput=e=>{t=+e.target.value;draw()};
+const jump=d=>{const i=Math.min(Q.length-1,Math.max(0,state().i+d));t=Q[i].t0+.001;draw()};$("prev").onclick=()=>jump(-1);$("next").onclick=()=>jump(1);
+function size(){R.setSize(el.clientWidth,el.clientHeight);cam.aspect=el.clientWidth/el.clientHeight;cam.fov=cam.aspect<1.3?Math.min(75,45*1.3/cam.aspect):45;cam.updateProjectionMatrix()}addEventListener("resize",size);size();view("all");draw();
+R.setAnimationLoop(n=>{if(run){t=Math.min(D.total,t+Math.min(.1,(n-last)/1000)*+$("sp").value);if(t>=D.total){run=false;$("play").textContent="다시"}draw()}last=n;O.update();R.render(S,cam)});
+window.__sero={set:v=>{t=v;draw()},view,D};
+</script></body></html>

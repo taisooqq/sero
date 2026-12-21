@@ -42,14 +42,14 @@ class Placer:
         self.boxes: list[tuple[Placement, Parcel]] = []
         sx0, sx1 = truck.side_x0 // g, math.ceil(truck.side_x1 / g)
         sy0 = truck.side_y0 // g
+        self.door = math.ceil((truck.L - truck.door_clearance) / g)
         side = np.zeros_like(self.hm, bool)
         if rules.side_zone.enabled:
             side[sx0:sx1, sy0:] = True
         step = max(1, rules.seed_step_mm // g)
         if region == "rear":
             self.hm[side] = BLOCK
-            door = math.ceil((truck.L - truck.door_clearance) / g)
-            self.hm[door:, :] = BLOCK
+            self.hm[self.door:, :] = BLOCK
             seeds = {(0, j) for j in range(0, self.ny, step)} | {(i, 0) for i in range(0, self.nx, step)}
             seeds |= {(sx1, j) for j in range(sy0, self.ny, step)} | {(i, sy0) for i in range(0, sx1, step)}
         else:
@@ -130,6 +130,8 @@ class Placer:
                     continue
                 if not self._load_ok(p, np.unique(self.top[sl][sup])):
                     continue
+            if not self._access_ok(ix, fx, iy, fy, z):
+                continue
             c = Placement(p.id, ix * self.g, iy * self.g, z, lx, ly, h, self.region, load_index, rank, zone, stop_code)
             ok, _ = self.tracker.check(c)
             if not ok:
@@ -148,6 +150,25 @@ class Placer:
         self.boxes.append((c, p))
         self.cands |= {(ix + fx, iy), (ix, iy + fy), (ix + fx, 0) if self.region == "rear" else (ix + fx, iy)}
         return c
+
+    def _access_ok(self, ix: int, fx: int, iy: int, fy: int, z: int) -> bool:
+        """문 쪽에서 넣을 수 있나: 넣는 길에 더 높은 택배가 없고, 붐 수레가 설 바닥이 가까이 있음."""
+        a = self.r.access
+        if self.region != "rear":
+            return True
+        if a.lane_clear and (self.hm[ix + fx:self.door, iy:iy + fy] > z + TOL).any():
+            return False
+        if a.corridor_mm:
+            front = max((c.x1 for c, _ in self.boxes if c.y < a.corridor_mm[1] and c.y1 > a.corridor_mm[0]), default=0)
+            if front - (ix + fx) * self.g > a.max_overreach_mm:
+                return False
+            if a.sweep_clear:
+                cart = max(ix + fx, math.ceil(front / self.g))
+                y0, y1 = min(iy, a.corridor_mm[0] // self.g), max(iy + fy, math.ceil(a.corridor_mm[1] / self.g))
+                area = self.hm[cart:self.door, y0:y1]
+                if (area[area < BLOCK] > z + TOL).any():
+                    return False
+        return True
 
     def _load_ok(self, p: Parcel, supporters: np.ndarray) -> bool:
         r = self.r

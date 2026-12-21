@@ -3,6 +3,10 @@
 > 상태: **첫 동작 버전 (2026-12-18)**. 합성 데이터로 "다음 택배 고르기 + 놓을 자리 정하기 + 검증 + 3D 보기"가 돈다.
 > 지도·실제 주소 연결은 아직 없고, 루트는 정류지 코드(`101A01`)가 붙은 합성 루트로 대신한다.
 
+> **2026-12-18 변경:** 기본값이 "카메라에 보이는 것만 아는" 찾기(`search.policy: belief`)로 바뀌었다. 아래 기준선 표는 덮인 택배 위치까지 안다고 가정한 예전 값(`--search oracle`)이며, 그 뒤 추가한 "문 쪽에서 넣는 길이 막히지 않기" 조건도 들어 있지 않다. 새 비교는 [parcel-search.md](parcel-search.md).
+>
+> 로봇 모델 고르기: `--robot crane`(기본, 접이식 크레인형) / `boom`(붐형, `--pickers N`로 집기 로봇 수) / `allinone`(일체형 한 대). boom·allinone은 `outputs/p0/loading.html`에 로봇 3D 시뮬레이션을 만든다. 모델 값은 `rules/robots/*.yaml`.
+
 ## 실행
 ```bash
 uv sync                                   # 처음 한 번 (numpy, pyyaml, plotly, pytest)

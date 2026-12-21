@@ -1,0 +1,47 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>sero 더미에서 찾기</title>
+<style>
+body{margin:0;font:14px/1.5 system-ui,"Malgun Gothic",sans-serif;background:#f4f5f7;color:#212529}
+header{padding:12px 16px 4px}h1{font-size:18px;margin:0}
+#bar{display:flex;gap:12px;align-items:center;padding:6px 16px;flex-wrap:wrap}#t{flex:1;min-width:160px}
+button,select{font:inherit;padding:4px 12px;border:1px solid #adb5bd;border-radius:6px;background:#fff}
+canvas{display:block;width:calc(100% - 32px);margin:4px 16px;background:#fff;border:1px solid #dee2e6;border-radius:8px}
+#info{padding:4px 16px;display:flex;gap:8px 24px;flex-wrap:wrap}.k{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+</style></head><body>
+<header><h1>더미에서 찾기: 카메라가 아는 것만으로</h1></header>
+<div id="bar"><button id="play">재생</button><select id="speed" aria-label="재생 속도"><option value="10">10배</option><option value="30" selected>30배</option><option value="90">90배</option></select><input id="t" type="range" min="0" step="0.5" value="0" aria-label="시간"><span id="clock"></span></div>
+<canvas id="c"></canvas><div id="info"></div>
+<div id="info"><span><i class="k" style="background:#ced4da"></i>송장 모름</span><span><i class="k" style="background:#e03131"></i>A 권역 (문 쪽)</span><span><i class="k" style="background:#f08c00"></i>B</span><span><i class="k" style="background:#2f9e44"></i>C</span><span><i class="k" style="background:#3b5bdb"></i>D (안쪽)</span><span><i class="k" style="background:#212529"></i>집기 로봇</span><span>위에서 본 모습 · 계획 재생 (물리 계산 아님)</span></div>
+<script>
+const D=/*DATA*/,C={A:"#e03131",B:"#f08c00",C:"#2f9e44",D:"#3b5bdb",X:"#212529"};
+const cv=document.getElementById("c"),g=cv.getContext("2d"),$=i=>document.getElementById(i);
+let t=0,run=false,last=0;$("t").max=D.total;
+const moves=D.items.flatMap(i=>i.moves.map(m=>[m[2],m[3]]));
+const x0=Math.min(-1.9-D.ay-1,...moves.map(m=>m[0]-.4)),x1=D.L+.2,z1=Math.max(D.ax/2+1,...moves.map(m=>Math.abs(m[1])+.4));
+function lerp(p,t){if(t<=p[0][0])return p[0].slice(1);for(let i=1;i<p.length;i++)if(t<=p[i][0]){const a=p[i-1],b=p[i],f=(t-a[0])/(b[0]-a[0]||1);return[a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f]}return p[p.length-1].slice(1)}
+function draw(){
+ const w=cv.clientWidth,k=Math.min(w/(x1-x0),Math.max(260,innerHeight-210)/(2*z1)),h=k*2*z1,r=devicePixelRatio||1;
+ if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r);cv.style.height=h+"px"}
+ g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);const X=x=>(x-x0)*k,Z=z=>(z+z1)*k;
+ g.strokeStyle="#495057";g.lineWidth=2;g.strokeRect(X(0),Z(-D.W/2),D.L*k,D.W*k);
+ g.fillStyle="#868e96";g.font="12px system-ui";g.fillText("짐칸 (오른쪽이 안쪽)",X(0)+4,Z(-D.W/2)-6);g.fillText("택배 더미",X(-1.9-D.ay),Z(-D.ax/2)-6);
+ g.fillStyle="#e9ecef";g.fillRect(X(-1.2),Z(-.28),(1.2+.3)*k,.56*k);g.fillStyle="#868e96";g.fillText("벨트",X(-1.15),Z(-.32));
+ let nk=0,np=0,nl=0;const box=(x,z,sx,sz,col,a)=>{g.globalAlpha=a;g.fillStyle=col;g.fillRect(X(x-sx/2),Z(z-sz/2),sx*k,sz*k);g.globalAlpha=1;g.strokeStyle="#fff";g.lineWidth=1;g.strokeRect(X(x-sx/2),Z(z-sz/2),sx*k,sz*k)};
+ const inT=[],fly=[];
+ for(const i of D.items){const kn=t>=i.known,col=kn?C[i.zone]:"#ced4da";if(kn)nk++;
+  if(i.endT!==null&&t>=i.endT){nl++;inT.push([i,col]);continue}
+  let x=i.x,z=i.z,f=false,d=false;for(const m of i.moves){if(t>=m[1]){x=m[2];z=m[3];d=true}else if(t>=m[0]){f=true;const q=(t-m[0])/(m[1]-m[0]);x+=(m[2]-x)*q;z+=(m[3]-z)*q;break}}
+  if(!d&&!f)np++;(f?fly:[]).push([x,z,i,col]);if(!f)box(x,z,i.sx,i.sz,col,.92)}
+ inT.sort((a,b)=>a[0].end[4]-b[0].end[4]);for(const[i,c]of inT)box(i.end[0],i.end[1],i.end[2],i.end[3],c,.92);
+ const txt=[];let n=0;for(const b in D.bots){n++;const ev=D.bots[b];let e=ev[0];for(const q of ev){if(q.t0<=t)e=q;else break}
+  const p=lerp(e.path,t),on=t<e.t1;
+  if(e.arm&&on){const c=t<e.arm[0]?[e.arm[1],e.arm[2]]:(()=>{const f=Math.min(1,(t-e.arm[0])/(e.arm[3]-e.arm[0]||1));return[e.arm[1]+(e.arm[4]-e.arm[1])*f,e.arm[2]+(e.arm[5]-e.arm[2])*f]})();
+   const dd=Math.hypot(c[0]-p[0],c[1]-p[1]);if(dd<2.2){g.strokeStyle="#212529";g.lineWidth=4;g.beginPath();g.moveTo(X(p[0]),Z(p[1]));g.lineTo(X(c[0]),Z(c[1]));g.stroke()}}
+  g.fillStyle="#212529";g.beginPath();g.arc(X(p[0]),Z(p[1]),.26*k,0,7);g.fill();g.fillStyle="#fff";g.textAlign="center";g.fillText(n,X(p[0]),Z(p[1])+4);g.textAlign="start";
+  txt.push(`<span><b>로봇 ${n}</b> ${on?e.do+(e.id?" · "+e.id:""):"기다림"}</span>`)}
+ for(const[x,z,i,c]of fly)box(x,z,i.sx,i.sz,c,1);
+ $("info").innerHTML=txt.join("")+`<span>송장을 아는 택배 <b>${nk}</b>/${D.items.length}</span><span>더미에 남음 <b>${np}</b></span><span>적재 <b>${nl}</b></span>`;
+ $("clock").textContent=`${Math.floor(t/60)}분 ${String(Math.floor(t%60)).padStart(2,"0")}초 / ${(D.total/60).toFixed(1)}분`;$("t").value=t}
+function tick(n){if(!run)return;t=Math.min(D.total,t+(n-last)/1000*+$("speed").value);last=n;draw();if(t>=D.total){run=false;$("play").textContent="다시";return}requestAnimationFrame(tick)}
+$("play").onclick=()=>{if(t>=D.total)t=0;run=!run;$("play").textContent=run?"멈춤":"재생";last=performance.now();if(run)requestAnimationFrame(tick)};
+$("t").oninput=e=>{t=+e.target.value;draw()};addEventListener("resize",draw);draw();window.__sero={set:v=>{t=v;draw()}};
+</script></body></html>

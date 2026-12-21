@@ -35,13 +35,12 @@ score:
   from_buffer: 0.3          # 옆에 빼 둔 택배는 이미 꺼내기 쉬움 → 가점
   size: 0.02                # 큰 택배(부피 L 당) 먼저 → 아래층에 깔리게 ("큰·무거운 것 아래")
 
-# ── 로봇이 닿는 높이 (뒷문 적재) ──
-# 접이식 팔이 뒷문 밖에서 뻗기 때문에 안쪽 깊은 곳일수록 천장 바로 밑까지는 못 놓는다.
-# [깊이 x(mm, 앞벽=0), 놓을 수 있는 최대 높이(mm)] — 사이는 직선 보간.
-# robot/description/build.py가 params.yaml(팔 길이·받침다리 1.1m)로 계산한 값 (reach.yaml). 로봇 치수를 바꾸면 다시 계산해 복사.
+# ── 로봇 모델 ──
+# rules/robots/<robot>.yaml 에서 깊이별 도달 높이와 동작 시간을 가져온다.
+#   crane = A 접이식 크레인형 (한 팔로 집기·놓기 차례로), boom = B' 붐형 (집는 팔 + 붐 + 끝 배치기, 동시 진행)
+robot: crane
 robot_reach:
-  enabled: true
-  height_by_depth_mm: [[0, 870], [1500, 870], [1550, 1330], [2750, 1330]]
+  enabled: true             # 로봇이 닿는 높이까지만 쌓기 (높이 값은 로봇 모델 파일)
 
 # ── 다음 박스 미리 놓아 보기 (빈자리에 잘 맞는 택배 고르기) ──
 lookahead:
@@ -53,9 +52,12 @@ lookahead:
 capacity:
   expected_fill: 0.5        # 짐칸 부피 대비 실제로 실리는 비율 (시뮬레이션 기준선, 개선되면 올림)
 
-# ── 시간 추정 (로봇 동작 1회 평균, 초) ──
-timing_s:
-  pick_place: 14            # 집어서 짐칸에 놓기
-  relocate: 9               # 더미에서 옆 바닥으로 빼 두기
-  read_label: 5             # 송장이 안 보여 들어서 읽기
-  side_reposition: 40       # 옆문 앞으로 자리 옮겨 다시 고정
+# ── 더미에서 찾기 (카메라 + AI) ──
+search:
+  policy: belief            # blind: 하나씩 들어 확인 / camera: 보이는 송장 기억 / belief: + 어디 있을지 확률로 추정
+                            # oracle: 덮인 택배 위치까지 다 안다고 가정 (현실에 없음, 비교용)
+  manifest_size: class      # DB의 크기 정보. class: 등급(극소/소/중/대)만, dims: 터미널에서 잰 실제 크기
+  know_kind: true           # DB에 상자/비닐 구분이 있나
+  label_read_p: 0.95        # 보이는 송장을 카메라로 읽는 성공률 (가정값)
+  size_noise_mm: 15         # 카메라로 잰 가로·세로 오차 (가정값)
+  kind_error_p: 0.03        # 상자/비닐을 잘못 볼 확률 (가정값)

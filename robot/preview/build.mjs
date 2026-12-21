@@ -10,10 +10,12 @@ const map = {
     'three/addons/renderers/CSS2DRenderer.js': mod('node_modules/three/examples/jsm/renderers/CSS2DRenderer.js'),
   },
 };
-const src = readFileSync('src.html', 'utf8');
+// 사용법: node build.mjs [원본 src.html] [결과 index.html]  (기본: 이 폴더의 src.html → index.html)
+const [srcPath = 'src.html', outPath = 'index.html'] = process.argv.slice(2);
+const src = readFileSync(srcPath, 'utf8');
 const re = /<script type="importmap">[\s\S]*?<\/script>/;
 if (!re.test(src)) throw new Error('importmap not found in src.html');
 const out = src.replace(re, `<script type="importmap">${JSON.stringify(map)}</script>`)
   .replace('<html lang="ko">', '<html lang="ko">\n<!-- 자동 생성 파일: 수정은 src.html에서 하고 `npm run build` -->');
-writeFileSync('index.html', out);
-console.log(`index.html ${(out.length / 1024 / 1024).toFixed(2)} MB`);
+writeFileSync(outPath, out);
+console.log(`${outPath} ${(out.length / 1024 / 1024).toFixed(2)} MB`);

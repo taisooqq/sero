@@ -1,0 +1,13 @@
+# 로봇 모델: A 접이식 크레인형 (한 팔이 더미에서 집어 짐칸까지 직접 놓음 → 동작이 차례로 진행)
+name: crane
+kind: sequential
+# 깊이 x(mm, 앞벽=0)별 택배 윗면 최대 높이 — robot/description/build.py 계산값 (받침다리 1.1m)
+reach_height_by_depth_mm: [[0, 870], [1500, 870], [1550, 1330], [2750, 1330]]
+access:
+  lane_clear: true          # 문 쪽에서 들어오는 길(택배 폭)에 더 높은 택배가 없어야 함
+timing_s:                   # 동작 1회 평균 (가정값)
+  pick_place: 14            # 더미에서 집어 짐칸에 놓고 돌아오기
+  relocate: 9               # 더미에서 옆 바닥으로 빼 두기
+  scan: 15                  # 시작할 때 더미 촬영
+  read_label: 5             # 송장이 안 보여 들어서 읽기
+  side_reposition: 40       # 옆문 앞 ↔ 뒷문 앞 이동·고정 1회

@@ -1,0 +1,30 @@
+# 로봇 모델: B' 붐형 = 집는 로봇(이동) + 붐 유닛(트럭 뒤 고정: 텔레스코픽 벨트 + 끝 배치기). 집기와 놓기가 동시에 진행
+#   값은 모두 가정값. 집는 로봇 시간은 더미·임시 자리까지의 실제 이동 거리로 계산한다 (sero/planner/layout.py).
+name: boom
+kind: pipeline
+# 끝 수레 기둥 높이·벨트 판 두께로 정해지는 한계
+reach_height_by_depth_mm: [[0, 1500], [2750, 1500]]
+access:
+  lane_clear: true          # 문 쪽에서 밀어 넣는 길(택배 폭)에 더 높은 택배가 없어야 함
+  sweep_clear: true         # 판과 슬라이드가 좌우로 움직이는 길(통로 ↔ 놓을 자리)에 더 높은 택배가 없어야 함
+  corridor_mm: [450, 1150]  # 붐·끝 수레가 지나가는 바닥 통로 (왼쪽 벽 기준 폭 방향)
+  max_overreach_mm: 600     # 통로에 놓인 택배 너머로 벨트 판을 더 내밀 수 있는 길이
+picker:                     # 집기 전용 로봇
+  count: 1
+  arm_reach_m: 1.75         # 협동로봇급 팔 길이
+  drive_mps: 1.0            # 사람 근처 이동 속도
+  grab_s: 3.0               # 흡착·들기 (바코드 읽기 포함)
+  swing_s: 1.5              # 팔 돌리기
+  release_s: 1.5            # 내려놓기
+  inspect_s: 2.0            # 송장이 안 보일 때 들어서 돌려 보기
+belt:
+  speed_mps: 0.8
+  capacity: 3               # 벨트 위에 동시에 올라가 있을 수 있는 택배 수
+placer:                     # 적재 로봇 끝 배치기 (동작 단계: sero/planner/loader.py)
+  receive_s: 1.5            # 벨트 끝에서 판으로 받기
+  lift_mps: 0.5             # 판 올리고 내리기
+  lateral_mps: 0.5          # 판 좌우
+  cart_mps: 0.4             # 끝 수레 앞뒤 (붐 늘이고 줄이기)
+  extend_mps: 0.4           # 판 내밀기
+  unload_mps: 0.4           # 판을 빼면서 벨트를 거꾸로 돌려 제자리에 내려놓기
+  settle_s: 0.3             # 멈춤·흔들림 가라앉기 (올린 뒤, 넣은 뒤, 뺀 뒤)
