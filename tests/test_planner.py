@@ -186,3 +186,20 @@ def test_one_body_robot_picks_and_loads_in_plan_order():
     keys = tl.keys                                                # 타워팔: 시간이 거꾸로 가지 않고, 손이 닿는 범위 안
     assert all(a.t <= b.t for a, b in zip(keys, keys[1:]))
     assert all(k.r <= 4.2 + 1e-9 for k in keys)
+
+
+def test_single_arm_picks_and_loads_one_by_one_under_ceiling():
+    """단일 팔: 같은 팔이 집기·싣기를 차례로 하고, 택배 밑면은 팔이 천장 아래로 들어갈 수 있는 높이까지만."""
+    res, rep, r, ps, _ = run(2, stops=20, robot="single")
+    assert rep.ok, rep.errors[:5]
+    assert not any(c.door == "side" for c in res.placements)
+    assert all(c.z <= r.access.max_base_mm for c in res.placements)
+    tl = res.timeline
+    assert not tl.out_of_reach and not tl.no_slot
+    places = [e.parcel_id for e in tl.events if e.kind == "place"]
+    assert places == [c.parcel_id for c in sorted(res.placements, key=lambda c: c.load_index)]
+    ev = sorted((e for e in tl.events if e.who == "jib"), key=lambda e: e.t0)   # 팔이 하나 → 동작이 겹치지 않는다
+    assert all(a.t1 <= b.t0 + 1e-9 for a, b in zip(ev, ev[1:]))
+    keys = tl.keys
+    assert all(a.t <= b.t for a, b in zip(keys, keys[1:]))
+    assert all(k.r <= 4.4 + 1e-9 for k in keys)

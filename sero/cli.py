@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--truck", default=str(DEFAULT_TRUCK))
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="규칙 값 덮어쓰기 (여러 번 가능)")
     ap.add_argument("--out", default="outputs/p0", help="결과 폴더")
-    ap.add_argument("--robot", choices=["crane", "boom", "allinone"], help="로봇 모델 (기본: rules/loading.yaml의 robot)")
+    ap.add_argument("--robot", choices=["crane", "boom", "allinone", "single"], help="로봇 모델 (기본: rules/loading.yaml의 robot)")
     ap.add_argument("--pickers", type=int, choices=range(1, 5), default=1, help="집기 전용 로봇 수 (boom)")
     ap.add_argument("--search", choices=["oracle", "blind", "camera", "belief"], help="더미에서 찾는 방법")
     ap.add_argument("--search-view", action="store_true", help="더미에서 찾는 과정 화면(2D)도 만들기 (boom)")
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         html = render(truck, res, {p.id: p for p in parcels}, rep.metrics)
         (out / "plan.html").write_text(html, encoding="utf-8", newline="\n")
         print("3D 결과:", (out / "plan.html").as_posix())
-        if rules.robot in ("boom", "allinone"):
+        if rules.robot in ("boom", "allinone", "single"):
             from sero.viz import loading3d, replay
             manifest = {p.id: p for p in parcels if p.stop_code}
             data = loading3d.build(truck, res, RobotModel.load(rules.robot), manifest, pile, rules)

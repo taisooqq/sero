@@ -47,6 +47,7 @@ class Access:
     lane_clear: bool = False             # 넣는 길(택배 폭)에 더 높은 택배가 없어야 함
     sweep_clear: bool = False            # 통로 ↔ 놓을 자리 사이(수레보다 문 쪽)에 더 높은 택배가 없어야 함
     corridor_mm: list | None = None      # 붐·수레가 지나가는 바닥 통로 [y0, y1]
+    max_base_mm: int | None = None       # 택배 밑면을 놓을 수 있는 최대 높이 (단일 팔: 팔이 천장 아래로 들어감)
     max_overreach_mm: int = 600          # 통로에 놓인 택배 너머로 내밀 수 있는 길이
 
 

@@ -30,12 +30,15 @@ const e=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(D.L,D.H,D.W)),n
 at(B(1.5,1.5,1.5,M(0x74899e)),D.L+.95,1.15,0);for(const x of[.55,D.L+1])for(const z of[-.65,.65])at(cyl(.3,.2,dark),x,.3,z);
 // 타워팔 (일체형)
 const J=D.jib,jib=new T.Group();let beamIn,trol,hst=[],head,hooks=[];
-if(J){$("ti").textContent="일체형 로봇: 뒤에서 집고 앞에서 싣기";S.add(jib);jib.position.set(J.mast[0],0,J.mast[1]);const mt=new T.Mesh(new T.CylinderGeometry(.085,.1,2,24),steel);mt.position.set(J.mast[0],1.45,J.mast[1]);S.add(mt);
+let mt,trayM;if(J){$("ti").textContent=D.single?"단일 팔 로봇: 팔 하나로 집고 싣기":"일체형 로봇: 뒤에서 집고 앞에서 싣기";S.add(jib);jib.position.set(J.mast[0],0,J.mast[1]);mt=new T.Mesh(new T.CylinderGeometry(.085,.1,1,24),steel);S.add(mt);
  at(B(.3,.16,.3,org,jib),0,2.5,0);at(B(2.3,.1,.13,org,jib),-1.15,2.5,0);at(B(.4,.2,.3,dark,jib),.4,2.5,0);beamIn=B(2.3,.07,.09,steel,jib);at(B(.08,.06,.1,M(0x1971c2),jib),-1.2,2.42,0);
  trol=new T.Group();jib.add(trol);at(B(.22,.1,.22,dark,trol),0,2.4,0);for(let i=0;i<3;i++)hst.push(B(.1-i*.022,.75,.1-i*.022,i%2?org:steel,trol));
  head=new T.Group();trol.add(head);at(B(.3,.05,.24,org,head),0,.075,0);for(const x of[-.1,0,.1])for(const z of[-.07,.07]){const c=new T.Mesh(new T.CylinderGeometry(.022,.034,.05,12),dark);c.position.set(x,.025,z);head.add(c)}
+ trayM=at(B(.5,.02,.32,belt,head),0,0,0);trayM.visible=false;at(B(.03,.22,.28,org,head),-.16,-.08,0);
  for(const z of[-1,1]){const k=new T.Group();at(B(.16,1,.012,steel,k),0,-.5,0).name="leg";at(B(.16,.012,.14,steel,k),0,-1,-z*.07).name="toe";head.add(k);hooks.push([k,z])}}
 // 로봇 몸체 (트럭 뒤 고정)
+const ONE=!!D.single;if(ONE){at(B(1.1,.45,1.1,org),J.mast[0],.3,J.mast[1]);for(const a of[[1,1],[1,-1],[-1,1],[-1,-1]]){at(B(.08,.07,.9,steel),J.mast[0]+a[0]*.45,.25,J.mast[1]+a[1]*.85);at(B(.22,.03,.22,dark),J.mast[0]+a[0]*.45,.015,J.mast[1]+a[1]*1.25)}for(const x of[-.4,.4])for(const z of[-1,1])at(cyl(.12,.08,dark),J.mast[0]+x,.12,J.mast[1]+z*.58)}
+const robotParts=[];const _add=S.add.bind(S);if(ONE)S.add=(...o)=>{robotParts.push(...o);return _add(...o)};
 const BX=-2.3,BL=1.9,HY=F+D.home;at(B(BL,.42,.8,org),BX+BL/2,.42,0);at(B(BL,.1,.7,steel),BX+BL/2,HY-.14,0);for(const x of[BX+.25,BX+BL-.25]){at(B(.08,HY-.65,.6,steel),x,(HY+.4)/2-.06,0);for(const z of[-1,1]){at(cyl(.12,.08,dark),x,.12,z*.36);at(B(.07,.06,.45,steel),x,.33,z*.6);at(B(.06,.3,.06,steel),x,.17,z*.8);at(B(.2,.03,.2,dark),x,.015,z*.8)}}
 at(B(BL,.05,.8,steel),BX+BL/2,F-.03,0);at(B(.5,.025,.75,dark),-.2,F-.005,0);   // 수레가 올라타는 윗판 + 트럭에 걸치는 다리판
 // 늘어나는 붐 4단
@@ -45,7 +48,7 @@ const cart=new T.Group();S.add(cart);at(B(.3,.05,.6,org,cart),-.1,F+.05,0);for(c
 const MH=D.H-.1;for(const z of[-1,1])at(B(.05,MH,.04,steel,cart),0,F+MH/2+.04,z*.33);at(B(.05,.04,.7,steel,cart),0,F+MH+.03,0);
 const lift=new T.Group();cart.add(lift);at(B(.06,.05,.74,org,lift),.03,-.045,0);
 const slide=B(.04,.03,1,steel,lift),tray=new T.Group();lift.add(tray);at(B(D.tray,.025,.36,belt,tray),D.tray/2,-.0125,0);for(const z of[-1,1])at(B(D.tray,.03,.015,org,tray),D.tray/2,-.015,z*.187);const rail=B(1,.015,.3,steel,lift);
-const camBox=at(B(.07,.05,.09,M(0x1971c2),cart),.06,F+MH,0);
+const camBox=at(B(.07,.05,.09,M(0x1971c2),cart),.06,F+MH,0);if(ONE){S.add=_add;robotParts.forEach(o=>o.visible=false)}
 // 택배
 const mesh={};for(const i of Object.values(D.items)){const m=new T.Mesh(new T.BoxGeometry(...i.size.map(v=>Math.max(.01,v-.006))),M(COL[i.zone],i.door==="side"?{transparent:true,opacity:.35}:{}));m.add(new T.LineSegments(new T.EdgesGeometry(m.geometry),new T.LineBasicMaterial({color:i.kind==="poly"?0xffffff:0x343a40})));m.name=i.id;S.add(m);mesh[i.id]=m;if(i.door==="side")m.position.set(i.end[0],F+i.end[1],i.end[2])}
 const GREY=new T.Color(0xadb5bd),PI={};if(J)for(const p of J.pile){PI[p.id]=p;if(mesh[p.id])S.remove(mesh[p.id]);const m=new T.Mesh(new T.BoxGeometry(...p.size.map(v=>Math.max(.01,v-.006))),M(COL[p.zone]||0x212529));m.userData.c=m.material.color.clone();m.add(new T.LineSegments(new T.EdgesGeometry(m.geometry),new T.LineBasicMaterial({color:p.kind==="poly"?0xffffff:0x343a40})));S.add(m);mesh[p.id]=m}
@@ -53,13 +56,18 @@ const Q=D.order,names=Q.length?Q[0].ph.map(p=>p[0]):[];$("ph").innerHTML=names.m
 if(!J)$("pb").remove();let t=0,run=false,last=0;$("t").max=D.total;const ease=u=>u*u*(3-2*u),mix=(a,b,u)=>a+(b-a)*u;
 function state(){if(Q.length&&J){let i=Q.findIndex(q=>t<q.t1);if(i>=0&&t<Q[i].t0){const p=i?Q[i-1].ph.at(-1):["",0,0,D.home,0,0];return{i,k:-1,u:0,cart:p[2],y:p[3],z:p[4],ext:p[5]}}}let i=Q.findIndex(q=>t<q.t1);if(i<0)i=Q.length-1;const q=Q[i];let k=q.ph.findIndex(p=>t<p[1]);if(k<0)k=q.ph.length-1;
  const a=k?q.ph[k-1]:(i?Q[i-1].ph.at(-1):["",0,0,D.home,0,0]),b=q.ph[k],ta=k?a[1]:q.t0,u=ease(Math.min(1,Math.max(0,(t-ta)/((b[1]-ta)||1))));return{i,k,u,cart:mix(a[2],b[2],u),y:mix(a[3],b[3],u),z:mix(a[4],b[4],u),ext:mix(a[5],b[5],u)}}
-function jibDraw(){let i=J.keys.findIndex(k=>k[0]>t);if(i<0)i=J.keys.length;const a=J.keys[Math.max(0,i-1)],b=J.keys[Math.min(i,J.keys.length-1)],u=ease(Math.min(1,(t-a[0])/((b[0]-a[0])||1))),th=mix(a[1],b[1],u),r=mix(a[2],b[2],u),y=mix(a[3],b[3],u),hold=a[4];
- jib.rotation.y=th;trol.position.x=-r;beamIn.position.set(-Math.max(1.15,r-.95),2.5,0);const top=2.38,n=3,len=top-y-.1;hst.forEach((h,k)=>h.position.y=Math.max(y+.1+.375,mix(top-.375,y+.1+.375,k/(n-1))));head.position.y=y;head.rotation.y=-th;
- const p=hold&&PI[hold];hooks.forEach(([g,z])=>{g.visible=!!p;if(p){g.position.set(0,.05,z*(p.size[2]/2+.012));g.children[0].scale.y=p.size[1]+.05;g.children[0].position.y=-(p.size[1]+.05)/2;g.children[1].position.y=-(p.size[1]+.05)}});
+function jibDraw(){let i=J.keys.findIndex(k=>k[0]>t);if(i<0)i=J.keys.length;const a=J.keys[Math.max(0,i-1)],b=J.keys[Math.min(i,J.keys.length-1)],u=ease(Math.min(1,(t-a[0])/((b[0]-a[0])||1))),th=mix(a[1],b[1],u),r=mix(a[2],b[2],u),hold=a[4],by=mix(a[5]??2.45,b[5]??2.45,u),tr=mix(a[6]??0,b[6]??0,u),off=by-2.45;let y=mix(a[3],b[3],u);
+ jib.position.y=off;mt.scale.y=by+.1;mt.position.set(J.mast[0],(by+.1)/2,J.mast[1]);const yl=y-off;
+ jib.rotation.y=th;trol.position.x=-r;beamIn.position.set(-Math.max(1.15,r-.95),2.5,0);const top=2.38,n=3;hst.forEach((h,k)=>{h.position.y=Math.min(top-.375,Math.max(yl+.1+.375,mix(top-.375,yl+.1+.375,k/(n-1))));h.visible=yl+.1<top-.05});head.position.y=yl;head.rotation.y=-th;trayM.visible=tr>.05;
+ const p=hold&&PI[hold];if(p&&trayM.visible){const lowT=by<2.2;trayM.scale.x=Math.max(.1,tr)*Math.max(1,p.size[0]/.5);trayM.position.set(lowT?.3:.02,lowT?-.162:-p.size[1]-.012,0)}hooks.forEach(([g,z])=>{g.visible=!!p&&!D.single;if(p){g.position.set(0,.05,z*(p.size[2]/2+.012));g.children[0].scale.y=p.size[1]+.05;g.children[0].position.y=-(p.size[1]+.05)/2;g.children[1].position.y=-(p.size[1]+.05)}});
  const x=J.mast[0]-r*Math.cos(th),z=J.mast[1]+r*Math.sin(th);
- for(const q of J.pile){const m=mesh[q.id];m.material.color.copy(t>=q.known?m.userData.c:GREY);if(q.drop!==null&&t>=q.drop)continue;m.visible=true;m.rotation.y=0;let P=q.at;for(const g of q.segs){if(t>=g[1])P=g.slice(2);else if(t>=g[0]){P=[x,y-q.size[1],z];break}else break}m.position.set(P[0],P[1]+q.size[1]/2,P[2])}
- const e=J.ev.find(e=>t>=e[0]&&t<e[1]);$("jb").innerHTML="<b>뒤: 집기</b> "+(e?e[2]+(e[3]?" · "+e[3]:""):"끝")+"<br><b>앞: 싣기</b> "+(()=>{const s=state();return t>=D.total?"끝":s.k<0?"택배 기다림":Q[s.i].ph[s.k][0]+" · "+Q[s.i].id})()}
-function draw(){if(J)jibDraw();const s=state(),done=t>=D.total;
+ const dx=-Math.cos(th),dz=Math.sin(th),inTruck=by<2.2;for(const q of J.pile){const m=mesh[q.id];m.material.color.copy(t>=q.known?m.userData.c:GREY);if(q.drop!==null&&t>=q.drop)continue;m.visible=true;m.rotation.y=0;
+  if(q.done!=null&&t>=q.done){m.rotation.y=q.turn?Math.PI/2:0;m.position.set(q.end[0],F+q.end[1],q.end[2]);continue}
+  let P=q.at,carry=false;for(const g of q.segs){if(g[1]!=null&&t>=g[1])P=g.slice(2);else if(t>=g[0]){P=[x,y-q.size[1],z];carry=true;break}else break}
+  if(carry&&inTruck){const f=(q.turn?q.size[2]:q.size[0])/2+.02;P=[P[0]+dx*f,by-.4,P[2]+dz*f];m.rotation.y=q.turn?Math.PI/2:0}
+  m.position.set(P[0],P[1]+q.size[1]/2,P[2])}
+ const e=J.ev.find(e=>t>=e[0]&&t<e[1]);if(D.single){const k=J.ev.filter(e=>e[2]==="짐칸에 밀어 넣기"&&e[1]<=t).length;$("jb").innerHTML="<b>팔</b> "+(e?e[2]+(e[3]?" · "+e[3]:""):"끝")+`<br><b>${k}</b> / ${J.ev.filter(e=>e[2]==="짐칸에 밀어 넣기").length}개 적재`;return}$("jb").innerHTML="<b>뒤: 집기</b> "+(e?e[2]+(e[3]?" · "+e[3]:""):"끝")+"<br><b>앞: 싣기</b> "+(()=>{const s=state();return t>=D.total?"끝":s.k<0?"택배 기다림":Q[s.i].ph[s.k][0]+" · "+Q[s.i].id})()}
+function draw(){if(J)jibDraw();if(D.single){const f=v=>`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,"0")}`;$("ck").textContent=f(t)+" / "+f(D.total);$("t").value=t;$("now").style.display=$("ph").style.display="none";return}const s=state(),done=t>=D.total;
  cart.position.x=s.cart;lift.position.y=F+s.y;tray.position.set(.06+s.ext-.06,0,s.z);slide.scale.z=Math.max(.05,Math.abs(s.z)+.36);slide.position.set(.06,-.05,s.z/2);const el2=Math.max(.02,Math.abs(s.ext));rail.scale.x=el2;rail.position.set(Math.min(0,s.ext)+el2/2,-.035,s.z);rail.visible=Math.abs(s.ext)>.02;
  const x0=BX+SEC/2+.1,x1=s.cart-.12-SEC/2;sec.forEach((g,n)=>g.position.set(mix(x0,Math.max(x0,x1),n/(N-1)),HY,0));
  let prev=1e9;Q.forEach((q,n)=>{const m=mesh[q.id],it=D.items[q.id],[dx,dy]=it.size;const pl=J&&PI[q.id];if(pl){if(t<pl.drop)return;m.rotation.y=pl.turn?Math.PI/2:0}m.visible=true;
@@ -74,7 +82,7 @@ function draw(){if(J)jibDraw();const s=state(),done=t>=D.total;
 const V={all:J?[[-5.6,4.6,6],[-1.3,.8,0]]:[[-3.6,3,4.3],[.4,1.1,0]],pile:[[-6.6,3.4,-2.6],[-2.6,.8,.2]],in:[[-1.5,3.1,.0],[1.7,1.1,0]],side:J?[[-1.4,2.2,8],[-1.4,1.1,0]]:[[1,1.8,5.2],[.8,1.2,0]],top:J?[[-1.6,9,.01],[-1.6,0,0]]:[[.6,6.2,.01],[.6,0,0]]};
 function view(n){cam.position.set(...V[n][0]);O.target.set(...V[n][1]);O.update()}document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>view(b.dataset.c));
 $("play").onclick=()=>{if(t>=D.total)t=0;run=!run;$("play").textContent=run?"멈춤":"재생"};$("t").oninput=e=>{t=+e.target.value;draw()};
-const jump=d=>{const i=Math.min(Q.length-1,Math.max(0,state().i+d));t=Q[i].t0+.001;draw()};$("prev").onclick=()=>jump(-1);$("next").onclick=()=>jump(1);
+const jump=d=>{if(D.single){const P=J.ev.filter(e=>e[2]==="짐칸에 밀어 넣기");let i=P.findIndex(e=>e[0]>t+.01);if(i<0)i=P.length;i=Math.min(P.length-1,Math.max(0,i-1+d));t=P[i][0]+.01;draw();return}const i=Math.min(Q.length-1,Math.max(0,state().i+d));t=Q[i].t0+.001;draw()};$("prev").onclick=()=>jump(-1);$("next").onclick=()=>jump(1);
 function size(){R.setSize(el.clientWidth,el.clientHeight);cam.aspect=el.clientWidth/el.clientHeight;cam.fov=cam.aspect<1.3?Math.min(75,45*1.3/cam.aspect):45;cam.updateProjectionMatrix()}addEventListener("resize",size);size();view("all");draw();
 R.setAnimationLoop(n=>{if(run){t=Math.min(D.total,t+Math.min(.1,(n-last)/1000)*+$("sp").value);if(t>=D.total){run=false;$("play").textContent="다시"}draw()}last=n;O.update();R.render(S,cam)});
 window.__sero={set:v=>{t=v;draw()},view,D};

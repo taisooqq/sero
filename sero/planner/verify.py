@@ -86,6 +86,8 @@ def verify(res: PlanResult, truck: TruckSpec, rules: LoadingRules, parcels: list
         if a.lane_clear and any(q.x1 > c.x1 + 20 and _ov(q.y, q.y1, c.y, c.y1) and q.y1 - c.y > 10 and c.y1 - q.y > 10
                                 and q.z1 > c.z + 10 and q.x >= c.x1 - 10 for q in prior):
             err(f"{c.parcel_id}: 넣는 길이 이미 쌓은 택배에 막힘")
+        if a.max_base_mm is not None and c.z > a.max_base_mm:
+            err(f"{c.parcel_id}: 밑면 {c.z}mm — 팔이 천장 아래로 들어갈 수 없는 높이")
         if a.corridor_mm:
             front = max((q.x1 for q in prior if _ov(q.y, q.y1, *a.corridor_mm)), default=0)
             if front - c.x1 > a.max_overreach_mm + 10:

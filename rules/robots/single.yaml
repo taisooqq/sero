@@ -1,0 +1,32 @@
+# 로봇 모델: 단일 팔 (검토해 본 안 — 채택 아님. 한 대, 팔 하나, 머리 하나로 집기와 싣기를 모두)
+#   높이가 바뀌는 타워팔: 더미 위에서는 팔을 높이 들고 위아래 막대로 집고,
+#   트럭 쪽으로 돌면 팔을 짐칸 천장 아래로 낮춰 수평으로 밀어 넣는다.
+#   C자 머리: 위 흡착판으로 들어 올린 뒤 공중에서 아래 벨트 판을 밀어 넣어 받치고, 짐칸에서는 판을 빼며 내려놓는다.
+name: single
+kind: single
+reach_height_by_depth_mm: [[0, 1550], [2750, 1550]]
+use_side_door: false
+access:
+  lane_clear: true          # 머리·위아래 막대가 지나가는 길
+  sweep_clear: false
+  corridor_mm: null
+  max_base_mm: 1130         # 택배 밑면 최대 높이: 천장 1.65 − 팔 0.12 − 운반차 0.10 − 막대 0.15 − 머리 뒤판 0.15
+jib:
+  mast: [-1.5, 0.0]        # 몸체 앞 끝이 트럭 문에서 0.95m 뒤
+  reach_m: 4.4
+  reach_min_m: 0.45
+  beam_high: 2.55           # 더미 위에서 팔 높이 (아래면, 땅 기준)
+  beam_head_drop: 0.40      # 짐칸 안에서 팔 아래면 − 택배 밑면
+  mast_mps: 0.4             # 팔 높이 바꾸는 속도
+  slew_rad_s: 0.6
+  tip_mps: 1.5
+  trolley_mps: 1.0
+  inside_mps: 0.6           # 짐칸 안에서 팔 늘이고 줄이는 속도
+  hoist_mps: 0.6
+  settle_s: 0.4
+  grab_s: 1.5               # 흡착으로 들기
+  hook_s: 1.0               # 공중에서 벨트 판 밀어 넣기
+  release_s: 0.8
+  unload_mps: 0.4           # 짐칸에서 판 빼며 내려놓기
+  inspect_s: 2.0
+  scan_s: 12

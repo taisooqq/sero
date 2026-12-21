@@ -58,6 +58,9 @@ class Timeline:
 def simulate(res, truck: TruckSpec, robot: RobotModel, pile: dict, n_pickers: int | None = None) -> Timeline:
     if robot.kind == "sequential":
         return _sequential(res, robot)
+    if robot.kind == "single":
+        from sero.planner.jib import simulate_single
+        return simulate_single(res, truck, robot, pile)
     if robot.kind == "integrated":
         from sero.planner.jib import simulate_integrated
         return simulate_integrated(res, truck, robot, pile)

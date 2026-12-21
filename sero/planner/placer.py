@@ -156,6 +156,8 @@ class Placer:
         a = self.r.access
         if self.region != "rear":
             return True
+        if a.max_base_mm is not None and z > a.max_base_mm:
+            return False
         if a.lane_clear and (self.hm[ix + fx:self.door, iy:iy + fy] > z + TOL).any():
             return False
         if a.corridor_mm:

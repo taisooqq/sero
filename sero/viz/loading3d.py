@@ -15,7 +15,8 @@ from sero.planner.perception import PileCamera
 
 def build(truck: TruckSpec, res, robot, manifest: dict, pile: dict | None = None, rules=None) -> dict:
     """pile을 주면(일체형) 타워팔이 더미에서 집는 동작까지, 안 주면 적재 동작만."""
-    run = res.timeline if robot.kind == "integrated" and pile else None
+    run = res.timeline if robot.kind in ("integrated", "single") and pile else None
+    single = robot.kind == "single"
     L, W = truck.L / 1000, truck.W / 1000
     items, order = {}, []
     for c in sorted(res.placements, key=lambda c: c.load_index):
@@ -23,19 +24,21 @@ def build(truck: TruckSpec, res, robot, manifest: dict, pile: dict | None = None
             "id": c.parcel_id, "zone": c.zone, "stop": c.stop_code, "kind": manifest[c.parcel_id].kind, "kg": manifest[c.parcel_id].weight_kg,
             "door": c.door, "size": [c.dx / 1000, c.dz / 1000, c.dy / 1000],
             "end": [L - (c.x + c.dx / 2) / 1000, (c.z + c.dz / 2) / 1000, (c.y + c.dy / 2) / 1000 - W / 2]}
-    for cyc in (run.cycles if run else load_only(res, truck, robot)):
+    for cyc in ([] if single else run.cycles if run else load_only(res, truck, robot)):
         order.append({"id": cyc.parcel_id, "t0": cyc.t0, "t1": cyc.t1,
                       "ph": [[n, t, p.cart, p.y, p.z, p.ext] for n, t, p in cyc.phases]})
     jib = _jib(run, robot, pile, rules, items, manifest) if run else None
-    return {"jib": jib, "L": L, "W": W, "H": truck.H / 1000, "side": [truck.side_x0 / 1000, truck.side_x1 / 1000], "tray": TRAY, "home": HOME_Y,
+    return {"single": single, "jib": jib, "L": L, "W": W, "H": truck.H / 1000, "side": [truck.side_x0 / 1000, truck.side_x1 / 1000], "tray": TRAY, "home": HOME_Y,
             "hover": HOVER, "items": items, "order": order, "total": run.total_s if run else order[-1]["t1"] if order else 0}
 
 
-DO = {"scan": "더미 촬영", "read_label": "들어서 송장 확인", "relocate": "옆으로 치우기", "pick": "벨트에 올리기", "reject": "목록 외 택배 분리"}
+DO = {"place": "짐칸에 밀어 넣기", "scan": "더미 촬영", "read_label": "들어서 송장 확인", "relocate": "옆으로 치우기", "pick": "벨트에 올리기", "reject": "목록 외 택배 분리"}
 
 
 def _jib(run, robot, pile, rules, items, manifest) -> dict:
-    g, cam = Jib(pile, robot.cfg["jib"]), PileCamera(pile, rules.search)
+    jc = robot.cfg["jib"]
+    g = Jib(pile, jc, pile_x0=jc["mast"][0] - 0.7) if robot.kind == "single" else Jib(pile, jc)
+    cam = PileCamera(pile, rules.search)
     segs: dict[str, list] = {}
     for a, b in zip(run.keys, run.keys[1:]):
         if b.hold and not a.hold:
@@ -45,7 +48,9 @@ def _jib(run, robot, pile, rules, items, manifest) -> dict:
             segs[a.hold][-1] = [segs[a.hold][-1][0], b.t, g.mx - b.r * math.cos(b.th), b.y - h, g.mz + b.r * math.sin(b.th)]
     scan = next((e.t1 for e in run.events if e.kind == "scan"), 0.0)
     first = {i: s[0][0] for i, s in segs.items()}
-    drop = {e.parcel_id: e.t1 for e in run.events if e.kind == "pick"}
+    single = robot.kind == "single"
+    drop = {} if single else {e.parcel_id: e.t1 for e in run.events if e.kind == "pick"}
+    done = {e.parcel_id: e.t1 - 0.5 for e in run.events if e.kind == "place"} if single else {}
     arrive = {e.parcel_id: e.t1 for e in run.events if e.kind == "convey"}
     P = []
     for pid, it in pile.items():
@@ -55,10 +60,10 @@ def _jib(run, robot, pile, rules, items, manifest) -> dict:
         end = items.get(pid)
         P.append({"id": pid, "size": [d.w / 1000, d.h / 1000, d.l / 1000], "zone": manifest[pid].stop_code[3] if pid in manifest else "X",
                   "kind": it.parcel.kind, "at": [g.pos[pid][0], it.base, g.pos[pid][1]], "segs": segs.get(pid, []), "known": known,
-                  "drop": drop.get(pid), "arrive": arrive.get(pid), "turn": bool(end and abs(end["size"][0] - d.w / 1000) > 1e-6)})
-    return {"mast": robot.cfg["jib"]["mast"], "entry": robot.cfg["belt"]["entry_x"], "pile": P,
-            "keys": [[k.t, k.th, k.r, k.y, k.hold] for k in run.keys],
-            "ev": [[e.t0, e.t1, DO[e.kind], e.parcel_id] for e in run.events if e.who == "jib"]}
+                  "drop": drop.get(pid), "done": done.get(pid), "end": end and end["end"], "arrive": arrive.get(pid), "turn": bool(end and abs(end["size"][0] - d.w / 1000) > 1e-6)})
+    return {"mast": robot.cfg["jib"]["mast"], "entry": robot.cfg.get("belt", {}).get("entry_x", 0.0), "pile": P,
+            "keys": [[k.t, k.th, k.r, k.y, k.hold, k.by, k.tray] for k in run.keys],
+            "ev": [[e.t0, e.t1, ("더미에서 집어 짐칸으로" if single and e.kind == "pick" else DO[e.kind]), e.parcel_id] for e in run.events if e.who == "jib"]}
 
 
 def render(data: dict) -> str:
